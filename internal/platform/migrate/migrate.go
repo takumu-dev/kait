@@ -16,21 +16,25 @@ import (
 	"github.com/takumu-dev/kait/migrations"
 )
 
-// Up applies every pending migration.
-func Up(ctx context.Context, pool *pgxpool.Pool) error {
+// Up applies every pending migration and returns the schema version it leaves.
+func Up(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
 	return up(ctx, pool, migrations.FS)
 }
 
-func up(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS) (err error) {
+func up(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS) (_ int64, err error) {
 	p, db, err := provider(pool, fsys)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
 	if _, err := p.Up(ctx); err != nil {
-		return fmt.Errorf("apply migrations: %w", err)
+		return 0, fmt.Errorf("apply migrations: %w", err)
 	}
-	return nil
+	version, err := p.GetDBVersion(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("read schema version: %w", err)
+	}
+	return version, nil
 }
 
 // HasPending reports whether the database is behind the newest migration. It only

@@ -11,7 +11,11 @@ Every notable change to Kait is written here. The format follows
 - `kait` binary that reads its configuration from `KAIT_*` environment variables, logs JSON to
   stderr, applies the embedded SQL migrations at start-up and serves HTTP until SIGTERM or SIGINT.
 - `GET /healthz` (the process runs) and `GET /readyz` (Postgres answers and no migration is
-  pending). Both answer from the moment the port opens, also while migrations run.
+  pending). Both answer from the moment the port opens, also while migrations run. `/readyz`
+  only reads from the database.
+- Every log line is JSON, including configuration and start-up errors. Start-up logs `migrated`
+  with the schema version.
+- A second SIGTERM or SIGINT ends the process at once, without waiting for the graceful stop.
 - Graceful shutdown: the server stops taking connections and finishes requests in progress within
   `KAIT_SHUTDOWN_TIMEOUT` (default 15s).
 - Migrations hold a Postgres advisory lock, so instances that start together apply each migration

@@ -21,7 +21,7 @@ func TestUpBringsAnEmptyDatabaseToTheLatestVersion(t *testing.T) {
 		t.Fatal("HasPending() before Up = false, want true")
 	}
 
-	if err := migrate.Up(t.Context(), pool); err != nil {
+	if _, err := migrate.Up(t.Context(), pool); err != nil {
 		t.Fatalf("Up() error = %v", err)
 	}
 	pending, err = migrate.HasPending(t.Context(), pool)
@@ -35,14 +35,14 @@ func TestUpBringsAnEmptyDatabaseToTheLatestVersion(t *testing.T) {
 
 func TestUpTwiceChangesNothing(t *testing.T) {
 	pool := pgtest.NewPool(t)
-	if err := migrate.Up(t.Context(), pool); err != nil {
+	if _, err := migrate.Up(t.Context(), pool); err != nil {
 		t.Fatalf("first Up() error = %v", err)
 	}
 	if _, err := pool.Exec(t.Context(), "INSERT INTO tenants (name) VALUES ('acme')"); err != nil {
 		t.Fatalf("insert tenant: %v", err)
 	}
 
-	if err := migrate.Up(t.Context(), pool); err != nil {
+	if _, err := migrate.Up(t.Context(), pool); err != nil {
 		t.Fatalf("second Up() error = %v", err)
 	}
 

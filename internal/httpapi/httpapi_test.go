@@ -41,7 +41,7 @@ func TestHealthzAnswersWhilePostgresIsDown(t *testing.T) {
 
 func TestReadyzAnswersWhenTheSchemaIsCurrent(t *testing.T) {
 	pool := pgtest.NewPool(t)
-	if err := migrate.Up(t.Context(), pool); err != nil {
+	if _, err := migrate.Up(t.Context(), pool); err != nil {
 		t.Fatalf("Up() error = %v", err)
 	}
 	if code := get(t, httpapi.NewHandler(pool), "/readyz"); code != http.StatusOK {
