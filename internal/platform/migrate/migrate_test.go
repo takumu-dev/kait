@@ -88,3 +88,11 @@ func TestHasPendingLooksInTheSchemaThatMigrationsUse(t *testing.T) {
 		t.Fatalf("HasPending() with search_path=app2,public = %v, %v; want true, nil", pending, err)
 	}
 }
+
+func TestHasPendingWhenNoSchemaOnTheSearchPathExists(t *testing.T) {
+	pool := pgtest.NewPoolFor(t, pgtest.NewDatabaseURL(t)+"&search_path=nosuch")
+	pending, err := migrate.HasPending(t.Context(), pool)
+	if err != nil || !pending {
+		t.Fatalf("HasPending() with search_path=nosuch = %v, %v; want true, nil", pending, err)
+	}
+}

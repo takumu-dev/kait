@@ -50,7 +50,8 @@ func HasPending(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
 	// can find another schema's table on the search path, and pgx caches the plan.
 	var schema, table *string
 	err = pool.QueryRow(ctx,
-		"SELECT current_schema(), to_regclass(format('%I.goose_db_version', current_schema()))::text").
+		// With no schema on the search path, current_schema() is NULL, and migrations cannot run yet.
+		"SELECT current_schema(), CASE WHEN current_schema() IS NOT NULL THEN to_regclass(format('%I.goose_db_version', current_schema()))::text END").
 		Scan(&schema, &table)
 	if err != nil {
 		return false, fmt.Errorf("check pending migrations: %w", err)
