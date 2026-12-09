@@ -6,17 +6,23 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
+	"github.com/pressly/goose/v3/lock"
 
 	"github.com/takumu-dev/kait/migrations"
 )
 
 // Up applies every pending migration.
-func Up(ctx context.Context, pool *pgxpool.Pool) (err error) {
-	p, db, err := provider(pool)
+func Up(ctx context.Context, pool *pgxpool.Pool) error {
+	return up(ctx, pool, migrations.FS)
+}
+
+func up(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS) (err error) {
+	p, db, err := provider(pool, fsys)
 	if err != nil {
 		return err
 	}
@@ -29,7 +35,7 @@ func Up(ctx context.Context, pool *pgxpool.Pool) (err error) {
 
 // HasPending reports whether the database is behind the newest migration.
 func HasPending(ctx context.Context, pool *pgxpool.Pool) (_ bool, err error) {
-	p, db, err := provider(pool)
+	p, db, err := provider(pool, migrations.FS)
 	if err != nil {
 		return false, err
 	}
@@ -41,9 +47,16 @@ func HasPending(ctx context.Context, pool *pgxpool.Pool) (_ bool, err error) {
 	return pending, nil
 }
 
-func provider(pool *pgxpool.Pool) (*goose.Provider, *sql.DB, error) {
+// provider builds a goose provider that holds a Postgres advisory lock while it
+// migrates, so instances that start together apply each migration once.
+func provider(pool *pgxpool.Pool, fsys fs.FS) (*goose.Provider, *sql.DB, error) {
+	// Wait for the lock in 1 s steps, for at most 5 minutes.
+	locker, err := lock.NewPostgresSessionLocker(lock.WithLockTimeout(1, 300))
+	if err != nil {
+		return nil, nil, fmt.Errorf("create migration lock: %w", err)
+	}
 	db := stdlib.OpenDBFromPool(pool)
-	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	p, err := goose.NewProvider(goose.DialectPostgres, db, fsys, goose.WithSessionLocker(locker))
 	if err != nil {
 		return nil, nil, errors.Join(fmt.Errorf("load migrations: %w", err), db.Close())
 	}
