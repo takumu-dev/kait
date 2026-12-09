@@ -73,6 +73,8 @@ func TestLoadRejectsBadValues(t *testing.T) {
 		{"KAIT_LOG_LEVEL", "loud"},
 		{"KAIT_SHUTDOWN_TIMEOUT", "soon"},
 		{"KAIT_SHUTDOWN_TIMEOUT", "0s"},
+		{"KAIT_DATABASE_URL", "postgres://kait@db:notaport/kait"},
+		{"KAIT_HTTP_ADDR", "8080"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.key+"="+tt.value, func(t *testing.T) {
@@ -84,5 +86,27 @@ func TestLoadRejectsBadValues(t *testing.T) {
 				t.Fatalf("Load() error = %v, want an error that names %s", err, tt.key)
 			}
 		})
+	}
+}
+
+func TestLoadReportsEveryBadValueAtOnce(t *testing.T) {
+	_, err := config.Load(env(map[string]string{
+		"KAIT_LOG_LEVEL":        "loud",
+		"KAIT_SHUTDOWN_TIMEOUT": "soon",
+	}))
+	for _, key := range []string{"KAIT_DATABASE_URL", "KAIT_LOG_LEVEL", "KAIT_SHUTDOWN_TIMEOUT"} {
+		if err == nil || !strings.Contains(err.Error(), key) {
+			t.Errorf("Load() error = %v, want it to name %s", err, key)
+		}
+	}
+}
+
+func TestLoadDoesNotShowTheDatabasePassword(t *testing.T) {
+	_, err := config.Load(env(map[string]string{"KAIT_DATABASE_URL": "postgres://kait:s3cret@db:notaport/kait"}))
+	if err == nil {
+		t.Fatal("Load() error = nil, want an error for the bad port")
+	}
+	if strings.Contains(err.Error(), "s3cret") {
+		t.Fatalf("Load() error shows the password: %v", err)
 	}
 }
