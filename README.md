@@ -13,7 +13,7 @@ The name is Indonesian for "hook".
 
 ```sh
 cp .env.example .env
-make up      # start Postgres
+make up      # start Postgres on 127.0.0.1:5432 (set KAIT_PG_PORT to use another port)
 make build
 set -a; . ./.env; set +a
 ./bin/kait
