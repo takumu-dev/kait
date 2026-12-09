@@ -1,0 +1,22 @@
+# Changelog
+
+Every notable change to Kait is written here. The format follows
+[Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- `kait` binary that reads its configuration from `KAIT_*` environment variables, logs JSON to
+  stderr, applies the embedded SQL migrations at start-up and serves HTTP until SIGTERM or SIGINT.
+- `GET /healthz` (the process runs) and `GET /readyz` (Postgres answers and no migration is
+  pending).
+- Graceful shutdown: the server stops taking connections and finishes requests in progress within
+  `KAIT_SHUTDOWN_TIMEOUT` (default 15s).
+- Migrations hold a Postgres advisory lock, so instances that start together apply each migration
+  once.
+- The first migration, which creates the `tenants` table.
+- Docker Compose file with Postgres 19 for local development.
+- GitHub Actions workflow that checks commit messages, runs golangci-lint, and runs the tests with
+  the race detector against a real Postgres.
