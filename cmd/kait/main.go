@@ -48,7 +48,8 @@ func run(ctx context.Context, getenv func(string) string, logw io.Writer) error 
 		return err
 	}
 
-	ln, err := net.Listen("tcp", cfg.HTTPAddr)
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", cfg.HTTPAddr)
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
@@ -58,7 +59,13 @@ func run(ctx context.Context, getenv func(string) string, logw io.Writer) error 
 	}
 	log.Info("listening", "addr", ln.Addr().String())
 	serveErr := make(chan error, 1)
-	go func() { serveErr <- srv.Serve(ln) }()
+	go func() {
+		err := srv.Serve(ln)
+		if errors.Is(err, http.ErrServerClosed) {
+			err = nil // Shutdown started.
+		}
+		serveErr <- err
+	}()
 
 	select {
 	case err := <-serveErr:
@@ -71,9 +78,6 @@ func run(ctx context.Context, getenv func(string) string, logw io.Writer) error 
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("shutdown: %w", err)
 	}
-	if err := <-serveErr; !errors.Is(err, http.ErrServerClosed) {
-		return fmt.Errorf("serve: %w", err)
-	}
 	log.Info("stopped")
-	return nil
+	return <-serveErr
 }

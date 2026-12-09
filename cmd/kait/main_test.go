@@ -23,12 +23,15 @@ func TestMain(m *testing.M) { os.Exit(pgtest.Main(m)) }
 // freeAddr returns a local address with a port that no process uses now.
 func freeAddr(t *testing.T) string {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	var lc net.ListenConfig
+	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
 	addr := ln.Addr().String()
-	ln.Close()
+	if err := ln.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
 	return addr
 }
 
@@ -74,7 +77,7 @@ func status(addr, path string) int {
 	if err != nil {
 		return 0
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	return resp.StatusCode
 }
 
@@ -90,7 +93,8 @@ func TestRunStopsWhenTheContextEnds(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("run() did not return within 10s after the context ended")
 	}
-	if _, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
+	d := net.Dialer{Timeout: time.Second}
+	if _, err := d.DialContext(t.Context(), "tcp", addr); err == nil {
 		t.Fatal("the service still takes connections after run() returned")
 	}
 }
@@ -113,7 +117,7 @@ func TestRunFinishesARequestInProgressBeforeItStops(t *testing.T) {
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
-	defer conn.Close(context.Background())
+	defer func() { _ = conn.Close(context.Background()) }()
 	tx, err := conn.Begin(t.Context())
 	if err != nil {
 		t.Fatalf("begin: %v", err)
@@ -144,7 +148,9 @@ func TestRunLogsStartAndStopAsJSON(t *testing.T) {
 	var logs syncBuffer
 	addr, stop, done := startWith(t, pgtest.NewDatabaseURL(t), &logs)
 	stop()
-	<-done
+	if err := <-done; err != nil {
+		t.Fatalf("run() error = %v", err)
+	}
 
 	var listening, stopped bool
 	for line := range strings.Lines(logs.String()) {
@@ -186,4 +192,22 @@ func (b *syncBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.buf.String()
+}
+
+func TestRunFailsWhenTheAddressIsTaken(t *testing.T) {
+	var lc net.ListenConfig
+	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer func() { _ = ln.Close() }()
+	vars := map[string]string{
+		"KAIT_DATABASE_URL": pgtest.NewDatabaseURL(t),
+		"KAIT_HTTP_ADDR":    ln.Addr().String(),
+	}
+
+	err = run(t.Context(), func(k string) string { return vars[k] }, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), ln.Addr().String()) {
+		t.Fatalf("run() error = %v, want an error that names %s", err, ln.Addr())
+	}
 }
