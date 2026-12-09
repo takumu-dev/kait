@@ -16,7 +16,8 @@ func TestUpIsSafeWhenInstancesStartTogether(t *testing.T) {
 	}
 	second := fstest.MapFS{
 		"00001_a.sql": first["00001_a.sql"],
-		"00002_b.sql": {Data: []byte("-- +goose Up\nCREATE TABLE b (id int);\n")},
+		// The sleep keeps the migration running long enough for the instances to overlap.
+		"00002_b.sql": {Data: []byte("-- +goose Up\nSELECT pg_sleep(0.3);\nCREATE TABLE b (id int);\n")},
 	}
 	pool := pgtest.NewPool(t)
 	if err := up(t.Context(), pool, first); err != nil {
@@ -24,7 +25,7 @@ func TestUpIsSafeWhenInstancesStartTogether(t *testing.T) {
 	}
 
 	// Each instance has its own pool, as separate processes do.
-	const instances = 6
+	const instances = 10
 	errs := make([]error, instances)
 	var wg sync.WaitGroup
 	url := pool.Config().ConnString()

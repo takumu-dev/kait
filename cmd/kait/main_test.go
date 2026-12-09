@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -93,8 +94,7 @@ func TestRunStopsWhenTheContextEnds(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("run() did not return within 10s after the context ended")
 	}
-	d := net.Dialer{Timeout: time.Second}
-	if _, err := d.DialContext(t.Context(), "tcp", addr); err == nil {
+	if accepts(t, addr) {
 		t.Fatal("the service still takes connections after run() returned")
 	}
 }
@@ -113,11 +113,32 @@ func TestRunFinishesARequestInProgressBeforeItStops(t *testing.T) {
 
 	// Hold a lock that the readiness check must wait for, so GET /readyz is still
 	// in progress when the shutdown starts.
+	release := holdVersionTableLock(t, dbURL)
+	readyCode := make(chan int, 1)
+	go func() { readyCode <- status(addr, "/readyz") }()
+	waitFor(t, "GET /readyz to wait on the lock", func() bool { return lockWaiters(t, dbURL) > 0 })
+
+	stop()
+	waitFor(t, "the service to refuse new connections", func() bool { return !accepts(t, addr) })
+	release()
+
+	if code := <-readyCode; code != http.StatusOK {
+		t.Fatalf("GET /readyz during shutdown = %d, want 200", code)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("run() error = %v, want nil", err)
+	}
+}
+
+// holdVersionTableLock locks the migration version table until the returned
+// function runs or the test ends.
+func holdVersionTableLock(t *testing.T, dbURL string) (release func()) {
+	t.Helper()
 	conn, err := pgx.Connect(t.Context(), dbURL)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
-	defer func() { _ = conn.Close(context.Background()) }()
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
 	tx, err := conn.Begin(t.Context())
 	if err != nil {
 		t.Fatalf("begin: %v", err)
@@ -125,23 +146,51 @@ func TestRunFinishesARequestInProgressBeforeItStops(t *testing.T) {
 	if _, err := tx.Exec(t.Context(), "LOCK TABLE goose_db_version IN ACCESS EXCLUSIVE MODE"); err != nil {
 		t.Fatalf("lock: %v", err)
 	}
-
-	codec := make(chan int, 1)
-	go func() { codec <- status(addr, "/readyz") }()
-	time.Sleep(300 * time.Millisecond) // let the request reach the lock
-
-	stop()
-	time.Sleep(300 * time.Millisecond) // let the shutdown start
-	if err := tx.Commit(t.Context()); err != nil {
-		t.Fatalf("commit: %v", err)
+	return func() {
+		if err := tx.Commit(context.Background()); err != nil {
+			t.Errorf("release lock: %v", err)
+		}
 	}
+}
 
-	if code := <-codec; code != http.StatusOK {
-		t.Fatalf("GET /readyz during shutdown = %d, want 200", code)
+// lockWaiters counts the sessions of the database that wait on a lock.
+func lockWaiters(t *testing.T, dbURL string) int {
+	t.Helper()
+	conn, err := pgx.Connect(t.Context(), dbURL)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
 	}
-	if err := <-done; err != nil {
-		t.Fatalf("run() error = %v, want nil", err)
+	defer func() { _ = conn.Close(context.Background()) }()
+	var n int
+	err = conn.QueryRow(t.Context(),
+		"SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").Scan(&n)
+	if err != nil {
+		t.Fatalf("count lock waiters: %v", err)
 	}
+	return n
+}
+
+// accepts reports whether a TCP connection to addr succeeds.
+func accepts(t *testing.T, addr string) bool {
+	t.Helper()
+	d := net.Dialer{Timeout: time.Second}
+	conn, err := d.DialContext(t.Context(), "tcp", addr)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
+}
+
+// waitFor polls cond until it is true, and fails the test after 10s.
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if cond() {
+			return
+		}
+	}
+	t.Fatalf("timed out waiting for %s", what)
 }
 
 func TestRunLogsStartAndStopAsJSON(t *testing.T) {
@@ -209,5 +258,46 @@ func TestRunFailsWhenTheAddressIsTaken(t *testing.T) {
 	err = run(t.Context(), func(k string) string { return vars[k] }, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), ln.Addr().String()) {
 		t.Fatalf("run() error = %v, want an error that names %s", err, ln.Addr())
+	}
+}
+
+func TestRunFailsWhenTheDatabaseIsMissing(t *testing.T) {
+	u, err := url.Parse(pgtest.NewDatabaseURL(t))
+	if err != nil {
+		t.Fatalf("parse url: %v", err)
+	}
+	u.Path = "/no_such_database"
+	vars := map[string]string{"KAIT_DATABASE_URL": u.String(), "KAIT_HTTP_ADDR": freeAddr(t)}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	err = run(ctx, func(k string) string { return vars[k] }, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "no_such_database") {
+		t.Fatalf("run() error = %v, want an error that names the missing database", err)
+	}
+}
+
+func TestRunReportsAShutdownThatRunsOutOfTime(t *testing.T) {
+	dbURL := pgtest.NewDatabaseURL(t)
+	addr := freeAddr(t)
+	vars := map[string]string{
+		"KAIT_DATABASE_URL":     dbURL,
+		"KAIT_HTTP_ADDR":        addr,
+		"KAIT_SHUTDOWN_TIMEOUT": "100ms",
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, func(k string) string { return vars[k] }, io.Discard) }()
+	waitFor(t, "the service to answer /healthz", func() bool { return status(addr, "/healthz") == http.StatusOK })
+
+	release := holdVersionTableLock(t, dbURL)
+	go status(addr, "/readyz")
+	waitFor(t, "GET /readyz to wait on the lock", func() bool { return lockWaiters(t, dbURL) > 0 })
+
+	stop()
+	err := <-done
+	release()
+	if err == nil || !strings.Contains(err.Error(), "shutdown") {
+		t.Fatalf("run() error = %v, want a shutdown error", err)
 	}
 }
