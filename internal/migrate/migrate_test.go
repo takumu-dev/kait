@@ -1,0 +1,56 @@
+package migrate_test
+
+import (
+	"os"
+	"testing"
+
+	"github.com/takumu-dev/kait/internal/migrate"
+	"github.com/takumu-dev/kait/internal/pgtest"
+)
+
+func TestMain(m *testing.M) { os.Exit(pgtest.Main(m)) }
+
+func TestUpBringsAnEmptyDatabaseToTheLatestVersion(t *testing.T) {
+	pool := pgtest.NewPool(t)
+
+	pending, err := migrate.HasPending(t.Context(), pool)
+	if err != nil {
+		t.Fatalf("HasPending() before Up: %v", err)
+	}
+	if !pending {
+		t.Fatal("HasPending() before Up = false, want true")
+	}
+
+	if err := migrate.Up(t.Context(), pool); err != nil {
+		t.Fatalf("Up() error = %v", err)
+	}
+	pending, err = migrate.HasPending(t.Context(), pool)
+	if err != nil {
+		t.Fatalf("HasPending() after Up: %v", err)
+	}
+	if pending {
+		t.Fatal("HasPending() after Up = true, want false")
+	}
+}
+
+func TestUpTwiceChangesNothing(t *testing.T) {
+	pool := pgtest.NewPool(t)
+	if err := migrate.Up(t.Context(), pool); err != nil {
+		t.Fatalf("first Up() error = %v", err)
+	}
+	if _, err := pool.Exec(t.Context(), "INSERT INTO tenants (name) VALUES ('acme')"); err != nil {
+		t.Fatalf("insert tenant: %v", err)
+	}
+
+	if err := migrate.Up(t.Context(), pool); err != nil {
+		t.Fatalf("second Up() error = %v", err)
+	}
+
+	var n int
+	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM tenants").Scan(&n); err != nil {
+		t.Fatalf("count tenants: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("tenants after second Up = %d, want 1", n)
+	}
+}
