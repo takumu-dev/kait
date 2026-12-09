@@ -37,12 +37,10 @@ func Load(getenv func(string) string) (Config, error) {
 	case strings.TrimSpace(c.DatabaseURL) != c.DatabaseURL:
 		// pgx reads a blank URL as "use the PG* variables", which can reach another database.
 		errs = append(errs, errors.New("KAIT_DATABASE_URL has leading or trailing white space"))
-	case !isPostgresURL(c.DatabaseURL):
-		// pgx also reads keyword=value strings, and falls back to the PG* variables for
-		// what a string leaves out, so anything but a URL can reach another database.
-		errs = append(errs, errors.New("KAIT_DATABASE_URL must be a postgres:// or postgresql:// URL with a host"))
 	default:
-		if _, err := pgxpool.ParseConfig(c.DatabaseURL); err != nil {
+		if err := checkDatabaseURL(c.DatabaseURL); err != nil {
+			errs = append(errs, fmt.Errorf("KAIT_DATABASE_URL %w", err))
+		} else if _, err := pgxpool.ParseConfig(c.DatabaseURL); err != nil {
 			errs = append(errs, fmt.Errorf("KAIT_DATABASE_URL: %w", err)) // pgx masks the password
 		}
 	}
@@ -84,9 +82,36 @@ func checkAddr(addr string) error {
 	return nil
 }
 
-// isPostgresURL reports whether s is a URL with a postgres or postgresql scheme and
-// a host. Without a host, pgx would take one from PGHOST.
-func isPostgresURL(s string) bool {
+// checkDatabaseURL accepts only a full postgres URL. pgx also reads keyword=value
+// strings, and fills every part that a string leaves out from the PG* variables, so
+// anything less could reach another database. The errors never quote the URL, which
+// holds the password.
+func checkDatabaseURL(s string) error {
+	// pgx reads only lowercase schemes as URLs, while url.Parse lowercases them.
+	if !strings.HasPrefix(s, "postgres://") && !strings.HasPrefix(s, "postgresql://") {
+		return errors.New("must start with postgres:// or postgresql://")
+	}
+	// url.Parse splits user and host at the last @ and pgx at the first, so a raw @ in
+	// the password would send the rest of the password to pgx as the host name.
+	authority, _, _ := strings.Cut(s[strings.Index(s, "://")+3:], "/")
+	if strings.Count(authority, "@") > 1 {
+		return errors.New("must write @ in the user or password as %40")
+	}
 	u, err := url.Parse(s)
-	return err == nil && (u.Scheme == "postgres" || u.Scheme == "postgresql") && u.Host != ""
+	if err != nil {
+		return errors.New("is not a valid URL")
+	}
+	if u.Hostname() == "" {
+		return errors.New("must name a host")
+	}
+	if u.Port() == "" {
+		return errors.New("must name a port, or pgx takes it from PGPORT")
+	}
+	if u.User.Username() == "" {
+		return errors.New("must name a user, or pgx takes it from PGUSER")
+	}
+	if strings.Trim(u.Path, "/") == "" {
+		return errors.New("must name a database, or pgx takes it from PGDATABASE")
+	}
+	return nil
 }

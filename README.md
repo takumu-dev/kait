@@ -19,6 +19,10 @@ set -a; . ./.env; set +a
 ./bin/kait
 ```
 
+`KAIT_DATABASE_URL` must be a full URL that names the user, host, port and database, for
+example `postgres://kait:kait@127.0.0.1:5432/kait?sslmode=disable`. Write `@` in a password as
+`%40`.
+
 ## Test
 
 ```sh

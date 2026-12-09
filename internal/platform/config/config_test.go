@@ -21,12 +21,12 @@ func TestLoadRequiresDatabaseURL(t *testing.T) {
 }
 
 func TestLoadAppliesDefaults(t *testing.T) {
-	c, err := config.Load(env(map[string]string{"KAIT_DATABASE_URL": "postgres://db/kait"}))
+	c, err := config.Load(env(map[string]string{"KAIT_DATABASE_URL": "postgres://kait@db:5432/kait"}))
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
 	want := config.Config{
-		DatabaseURL:     "postgres://db/kait",
+		DatabaseURL:     "postgres://kait@db:5432/kait",
 		HTTPAddr:        ":8080",
 		LogLevel:        slog.LevelInfo,
 		ShutdownTimeout: 15 * time.Second,
@@ -37,7 +37,7 @@ func TestLoadAppliesDefaults(t *testing.T) {
 }
 
 func TestLoadReadsOverrides(t *testing.T) {
-	base := map[string]string{"KAIT_DATABASE_URL": "postgres://db/kait"}
+	base := map[string]string{"KAIT_DATABASE_URL": "postgres://kait@db:5432/kait"}
 	tests := []struct {
 		name  string
 		key   string
@@ -81,11 +81,16 @@ func TestLoadRejectsBadValues(t *testing.T) {
 		{"KAIT_DATABASE_URL", "postgres:///kait"},
 		{"KAIT_DATABASE_URL", "postgress://kait@db/kait?sslmode=disable"},
 		{"KAIT_DATABASE_URL", "host=db user=kait"},
+		{"KAIT_DATABASE_URL", "postgres://db:5432/kait"},
+		{"KAIT_DATABASE_URL", "postgres://kait@db:5432/"},
+		{"KAIT_DATABASE_URL", "postgres://kait@db/kait"},
+		{"KAIT_DATABASE_URL", "postgres://kait@:5432/kait"},
+		{"KAIT_DATABASE_URL", "POSTGRES://kait@db:5432/kait?sslmode=disable"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.key+"="+tt.value, func(t *testing.T) {
 			_, err := config.Load(env(map[string]string{
-				"KAIT_DATABASE_URL": "postgres://db/kait",
+				"KAIT_DATABASE_URL": "postgres://kait@db:5432/kait",
 				tt.key:              tt.value,
 			}))
 			if err == nil || !strings.Contains(err.Error(), tt.key) {
@@ -108,11 +113,17 @@ func TestLoadReportsEveryBadValueAtOnce(t *testing.T) {
 }
 
 func TestLoadDoesNotShowTheDatabasePassword(t *testing.T) {
-	_, err := config.Load(env(map[string]string{"KAIT_DATABASE_URL": "postgres://kait:s3cret@db:notaport/kait"}))
-	if err == nil {
-		t.Fatal("Load() error = nil, want an error for the bad port")
-	}
-	if strings.Contains(err.Error(), "s3cret") {
-		t.Fatalf("Load() error shows the password: %v", err)
+	for _, u := range []string{
+		"postgres://kait:s3cret@db:notaport/kait",
+		"postgres://kait:top@s3cret@db:5432/kait", // a raw @ in the password
+	} {
+		_, err := config.Load(env(map[string]string{"KAIT_DATABASE_URL": u}))
+		if err == nil {
+			t.Errorf("Load(%q) error = nil, want an error", u)
+			continue
+		}
+		if strings.Contains(err.Error(), "s3cret") {
+			t.Errorf("Load() error shows the password: %v", err)
+		}
 	}
 }

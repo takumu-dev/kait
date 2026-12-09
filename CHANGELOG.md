@@ -17,8 +17,8 @@ Every notable change to Kait is written here. The format follows
 - Migrations hold a Postgres advisory lock, so instances that start together apply each migration
   once.
 - Configuration errors name each bad variable and never show the database password.
-  `KAIT_DATABASE_URL` must be a `postgres://` or `postgresql://` URL with a host, so the `PG*`
-  variables can never choose the database. A bad or taken listen address fails before the database
+  `KAIT_DATABASE_URL` must be a full `postgres://` or `postgresql://` URL that names the user,
+  host, port and database, so the `PG*` variables can never choose the server or the database. A bad or taken listen address fails before the database
   changes.
 - A stop signal during start-up (for example while another instance holds the migration lock)
   ends the process cleanly, with exit code 0.
