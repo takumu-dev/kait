@@ -54,3 +54,19 @@ func TestUpTwiceChangesNothing(t *testing.T) {
 		t.Fatalf("tenants after second Up = %d, want 1", n)
 	}
 }
+
+func TestHasPendingWritesNothing(t *testing.T) {
+	pool := pgtest.NewPool(t)
+
+	if pending, err := migrate.HasPending(t.Context(), pool); err != nil || !pending {
+		t.Fatalf("HasPending() on an empty database = %v, %v; want true, nil", pending, err)
+	}
+
+	var table *string
+	if err := pool.QueryRow(t.Context(), "SELECT to_regclass('goose_db_version')::text").Scan(&table); err != nil {
+		t.Fatalf("look for the version table: %v", err)
+	}
+	if table != nil {
+		t.Fatalf("HasPending() created %s; a readiness check must not write", *table)
+	}
+}

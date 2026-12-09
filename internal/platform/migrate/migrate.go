@@ -33,18 +33,43 @@ func up(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS) (err error) {
 	return nil
 }
 
-// HasPending reports whether the database is behind the newest migration.
-func HasPending(ctx context.Context, pool *pgxpool.Pool) (_ bool, err error) {
-	p, db, err := provider(pool, migrations.FS)
+// HasPending reports whether the database is behind the newest migration. It only
+// reads: goose's own check creates the version table when it is missing, and a
+// readiness probe must not race the instance that migrates.
+func HasPending(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
+	newest, err := newestVersion(pool)
 	if err != nil {
 		return false, err
 	}
-	defer func() { err = errors.Join(err, db.Close()) }()
-	pending, err := p.HasPending(ctx)
+	var table *string
+	if err := pool.QueryRow(ctx, "SELECT to_regclass('goose_db_version')::text").Scan(&table); err != nil {
+		return false, fmt.Errorf("check pending migrations: %w", err)
+	}
+	if table == nil {
+		return true, nil
+	}
+	var current int64
+	err = pool.QueryRow(ctx, "SELECT coalesce(max(version_id), 0) FROM goose_db_version").Scan(&current)
 	if err != nil {
 		return false, fmt.Errorf("check pending migrations: %w", err)
 	}
-	return pending, nil
+	return current < newest, nil
+}
+
+// newestVersion returns the highest version among the embedded migrations. goose
+// needs a database handle to build a provider, but listing the sources runs no query.
+func newestVersion(pool *pgxpool.Pool) (_ int64, err error) {
+	db := stdlib.OpenDBFromPool(pool)
+	defer func() { err = errors.Join(err, db.Close()) }()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		return 0, fmt.Errorf("load migrations: %w", err)
+	}
+	var newest int64
+	for _, s := range p.ListSources() {
+		newest = max(newest, s.Version)
+	}
+	return newest, nil
 }
 
 // provider builds a goose provider that holds a Postgres advisory lock while it
