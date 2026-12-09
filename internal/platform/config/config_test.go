@@ -81,6 +81,8 @@ func TestLoadRejectsBadValues(t *testing.T) {
 		{"KAIT_DATABASE_URL", "postgres:///kait"},
 		{"KAIT_DATABASE_URL", "postgress://kait@db/kait?sslmode=disable"},
 		{"KAIT_DATABASE_URL", "host=db user=kait"},
+		{"KAIT_DATABASE_URL", "postgres://kait@db:5432/kait?host=db,other&port=5432,5432"},
+		{"KAIT_DATABASE_URL", "postgres://kait@db:5432/kait?host=db,db&port=5432,6543"},
 		{"KAIT_DATABASE_URL", "postgres://kait@db:5432,other:5432/kait"},
 		{"KAIT_DATABASE_URL", "postgres://kait@db:5432/kait#frag"},
 		{"KAIT_DATABASE_URL", "postgres://kait@db:5432/kait?user="},
@@ -145,7 +147,7 @@ func TestLoadSaysWhatIsWrongWithTheDatabaseURL(t *testing.T) {
 		{"postgres://kait@db/kait", "must name a port"},
 		{"postgres://db:5432/kait", "must name a user"},
 		{"postgres://kait@db:5432/", "must name a database"},
-		{"postgres://kait@db:5432/kait?dbname=other", "no query parameter"},
+		{"postgres://kait@db:5432/kait?dbname=other", "nothing else in it may change them"},
 		{"postgres://kait@db:5432/kait ", "white space"},
 	}
 	for _, tt := range tests {

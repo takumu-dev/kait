@@ -126,10 +126,15 @@ func checkDatabaseURL(s string) error {
 func checkPgxAgrees(s string, pc pgconn.Config) error {
 	u, _ := url.Parse(s)
 	port, _ := strconv.ParseUint(u.Port(), 10, 16)
-	// A list of hosts never matches: url.Parse keeps the commas in the host name.
-	if pc.User != u.User.Username() || pc.Host != u.Hostname() || uint64(pc.Port) != port ||
-		pc.Database != strings.TrimPrefix(u.Path, "/") {
-		return errors.New("must name one user, host, port and database, with no query parameter that changes them")
+	bad := pc.User != u.User.Username() || pc.Host != u.Hostname() || uint64(pc.Port) != port ||
+		pc.Database != strings.TrimPrefix(u.Path, "/")
+	// pgx tries the other hosts of a list as fallbacks. sslmode=prefer also adds one
+	// try without TLS to the same host and port, which is the only fallback allowed.
+	for _, f := range pc.Fallbacks {
+		bad = bad || f.Host != pc.Host || f.Port != pc.Port
+	}
+	if bad {
+		return errors.New("must name exactly one user, host, port and database, and nothing else in it may change them")
 	}
 	return nil
 }
