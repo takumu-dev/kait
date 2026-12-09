@@ -22,5 +22,5 @@ Every notable change to Kait is written here. The format follows
   ends the process cleanly, with exit code 0.
 - The first migration, which creates the `tenants` table.
 - Docker Compose file with Postgres 19 for local development.
-- GitHub Actions workflow that checks commit messages, runs golangci-lint, and runs the tests with
+- CircleCI pipeline that checks commit messages, runs golangci-lint, and runs the tests with
   the race detector against a real Postgres.
