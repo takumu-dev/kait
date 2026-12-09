@@ -16,6 +16,10 @@ Every notable change to Kait is written here. The format follows
   `KAIT_SHUTDOWN_TIMEOUT` (default 15s).
 - Migrations hold a Postgres advisory lock, so instances that start together apply each migration
   once.
+- Configuration errors name each bad variable and never show the database password. A bad or
+  taken listen address fails before the database changes.
+- A stop signal during start-up (for example while another instance holds the migration lock)
+  ends the process cleanly, with exit code 0.
 - The first migration, which creates the `tenants` table.
 - Docker Compose file with Postgres 19 for local development.
 - GitHub Actions workflow that checks commit messages, runs golangci-lint, and runs the tests with
