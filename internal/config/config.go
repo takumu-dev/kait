@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -28,14 +30,20 @@ func Load(getenv func(string) string) (Config, error) {
 		HTTPAddr:        getenv("KAIT_HTTP_ADDR"),
 		ShutdownTimeout: 15 * time.Second,
 	}
-	if c.DatabaseURL == "" {
+	switch {
+	case c.DatabaseURL == "":
 		errs = append(errs, errors.New("KAIT_DATABASE_URL is required"))
-	} else if _, err := pgxpool.ParseConfig(c.DatabaseURL); err != nil {
-		errs = append(errs, fmt.Errorf("KAIT_DATABASE_URL: %w", err)) // pgx masks the password
+	case strings.TrimSpace(c.DatabaseURL) != c.DatabaseURL:
+		// pgx reads a blank URL as "use the PG* variables", which can reach another database.
+		errs = append(errs, errors.New("KAIT_DATABASE_URL has leading or trailing white space"))
+	default:
+		if _, err := pgxpool.ParseConfig(c.DatabaseURL); err != nil {
+			errs = append(errs, fmt.Errorf("KAIT_DATABASE_URL: %w", err)) // pgx masks the password
+		}
 	}
 	if c.HTTPAddr == "" {
 		c.HTTPAddr = ":8080"
-	} else if _, _, err := net.SplitHostPort(c.HTTPAddr); err != nil {
+	} else if err := checkAddr(c.HTTPAddr); err != nil {
 		errs = append(errs, fmt.Errorf("KAIT_HTTP_ADDR: %w", err))
 	}
 	if v := getenv("KAIT_LOG_LEVEL"); v != "" {
@@ -57,4 +65,16 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, errors.Join(errs...)
 	}
 	return c, nil
+}
+
+// checkAddr accepts host:port, where the port is a number from 0 to 65535.
+func checkAddr(addr string) error {
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+		return fmt.Errorf("port %q is not a number from 0 to 65535", port)
+	}
+	return nil
 }

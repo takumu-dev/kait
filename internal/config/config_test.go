@@ -75,6 +75,8 @@ func TestLoadRejectsBadValues(t *testing.T) {
 		{"KAIT_SHUTDOWN_TIMEOUT", "0s"},
 		{"KAIT_DATABASE_URL", "postgres://kait@db:notaport/kait"},
 		{"KAIT_HTTP_ADDR", "8080"},
+		{"KAIT_HTTP_ADDR", "127.0.0.1:99999"},
+		{"KAIT_DATABASE_URL", " "},
 	}
 	for _, tt := range tests {
 		t.Run(tt.key+"="+tt.value, func(t *testing.T) {
