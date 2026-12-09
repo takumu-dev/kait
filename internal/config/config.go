@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -36,6 +37,10 @@ func Load(getenv func(string) string) (Config, error) {
 	case strings.TrimSpace(c.DatabaseURL) != c.DatabaseURL:
 		// pgx reads a blank URL as "use the PG* variables", which can reach another database.
 		errs = append(errs, errors.New("KAIT_DATABASE_URL has leading or trailing white space"))
+	case !isPostgresURL(c.DatabaseURL):
+		// pgx also reads keyword=value strings, and falls back to the PG* variables for
+		// what a string leaves out, so anything but a URL can reach another database.
+		errs = append(errs, errors.New("KAIT_DATABASE_URL must be a postgres:// or postgresql:// URL with a host"))
 	default:
 		if _, err := pgxpool.ParseConfig(c.DatabaseURL); err != nil {
 			errs = append(errs, fmt.Errorf("KAIT_DATABASE_URL: %w", err)) // pgx masks the password
@@ -77,4 +82,11 @@ func checkAddr(addr string) error {
 		return fmt.Errorf("port %q is not a number from 0 to 65535", port)
 	}
 	return nil
+}
+
+// isPostgresURL reports whether s is a URL with a postgres or postgresql scheme and
+// a host. Without a host, pgx would take one from PGHOST.
+func isPostgresURL(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "postgres" || u.Scheme == "postgresql") && u.Host != ""
 }

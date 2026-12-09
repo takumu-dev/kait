@@ -77,6 +77,10 @@ func TestLoadRejectsBadValues(t *testing.T) {
 		{"KAIT_HTTP_ADDR", "8080"},
 		{"KAIT_HTTP_ADDR", "127.0.0.1:99999"},
 		{"KAIT_DATABASE_URL", " "},
+		{"KAIT_DATABASE_URL", `"postgres://kait@db/kait?sslmode=disable"`},
+		{"KAIT_DATABASE_URL", "postgres:///kait"},
+		{"KAIT_DATABASE_URL", "postgress://kait@db/kait?sslmode=disable"},
+		{"KAIT_DATABASE_URL", "host=db user=kait"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.key+"="+tt.value, func(t *testing.T) {
