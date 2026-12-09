@@ -1,3 +1,5 @@
+name: kait
+
 services:
   postgres:
     image: postgres:19
