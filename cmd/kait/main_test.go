@@ -39,7 +39,7 @@ func freeAddr(t *testing.T) string {
 	return addr
 }
 
-// start runs the service against a fresh database and waits until /healthz answers.
+// start runs the service against a fresh database and waits until /readyz gives 200.
 // It returns the address, a function that stops the service, and the result of run.
 func start(t *testing.T) (addr string, stop context.CancelFunc, done <-chan error) {
 	t.Helper()
@@ -60,7 +60,7 @@ func startWith(t *testing.T, dbURL string, logw io.Writer) (addr string, stop co
 
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		if status(addr, "/healthz") == http.StatusOK {
+		if status(addr, "/readyz") == http.StatusOK {
 			return addr, cancel, errc
 		}
 		select {
@@ -71,13 +71,14 @@ func startWith(t *testing.T, dbURL string, logw io.Writer) (addr string, stop co
 		}
 	}
 	cancel()
-	t.Fatal("the service did not answer /healthz within 10s")
+	t.Fatal("the service was not ready within 10s")
 	return "", nil, nil
 }
 
 // status returns the status code of GET path, or 0 when the request fails.
 func status(addr, path string) int {
-	resp, err := http.Get("http://" + addr + path) //nolint:noctx // test helper with a short-lived server
+	client := http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get("http://" + addr + path) //nolint:noctx // test helper with a short-lived server
 	if err != nil {
 		return 0
 	}
@@ -288,6 +289,9 @@ func TestRunFailsWhenTheDatabaseIsMissing(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "no_such_database") {
 		t.Fatalf("run() error = %v, want an error that names the missing database", err)
 	}
+	if accepts(t, vars["KAIT_HTTP_ADDR"]) {
+		t.Fatal("the service still takes connections after run() failed")
+	}
 }
 
 func TestRunReportsAShutdownThatRunsOutOfTime(t *testing.T) {
@@ -301,7 +305,7 @@ func TestRunReportsAShutdownThatRunsOutOfTime(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- run(ctx, func(k string) string { return vars[k] }, io.Discard) }()
-	waitFor(t, "the service to answer /healthz", func() bool { return status(addr, "/healthz") == http.StatusOK })
+	waitFor(t, "the service to be ready", func() bool { return status(addr, "/readyz") == http.StatusOK })
 
 	release := holdVersionTableLock(t, dbURL)
 	go status(addr, "/readyz")
@@ -347,6 +351,9 @@ func TestRunStopsCleanlyWhenStoppedDuringStartUp(t *testing.T) {
 	if !strings.Contains(logs.String(), `"msg":"stopped"`) {
 		t.Fatalf("logs have no stop line:\n%s", logs.String())
 	}
+	if accepts(t, addr) {
+		t.Fatal("the service still takes connections after run() returned")
+	}
 }
 
 func TestRunStopsWithinTheTimeoutWhenPostgresHangs(t *testing.T) {
@@ -381,6 +388,76 @@ func TestRunStopsWithinTheTimeoutWhenPostgresHangs(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("run() did not return within 10s")
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Fatalf("run() took %v to stop with a 1s shutdown timeout", took.Round(100*time.Millisecond))
+	}
+}
+
+// holdMigrationLock takes the advisory lock that migrations wait for, as another
+// instance with a long migration would, until the test ends.
+func holdMigrationLock(t *testing.T, dbURL string) {
+	t.Helper()
+	conn, err := pgx.Connect(t.Context(), dbURL)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	if _, err := conn.Exec(t.Context(), "SELECT pg_advisory_lock($1)", lock.DefaultLockID); err != nil {
+		t.Fatalf("take migration lock: %v", err)
+	}
+}
+
+func TestRunAnswersHealthChecksWhileItMigrates(t *testing.T) {
+	dbURL := pgtest.NewDatabaseURL(t)
+	holdMigrationLock(t, dbURL)
+	addr := freeAddr(t)
+	vars := map[string]string{"KAIT_DATABASE_URL": dbURL, "KAIT_HTTP_ADDR": addr}
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	go func() { _ = run(ctx, func(k string) string { return vars[k] }, io.Discard) }()
+	waitFor(t, "run() to open its port", func() bool { return accepts(t, addr) })
+
+	if code := status(addr, "/healthz"); code != http.StatusOK {
+		t.Fatalf("GET /healthz while migrating = %d, want 200", code)
+	}
+	if code := status(addr, "/readyz"); code != http.StatusServiceUnavailable {
+		t.Fatalf("GET /readyz while migrating = %d, want 503", code)
+	}
+}
+
+func TestRunStopsWithinTheTimeoutWhenPostgresHangsDuringStartUp(t *testing.T) {
+	dbURL := pgtest.NewDatabaseURL(t)
+	holdMigrationLock(t, dbURL)
+	u, err := url.Parse(dbURL)
+	if err != nil {
+		t.Fatalf("parse url: %v", err)
+	}
+	proxyAddr, freeze := freezableProxy(t, u.Host)
+	u.Host = proxyAddr
+	addr := freeAddr(t)
+	vars := map[string]string{
+		"KAIT_DATABASE_URL":     u.String(),
+		"KAIT_HTTP_ADDR":        addr,
+		"KAIT_SHUTDOWN_TIMEOUT": "1s",
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, func(k string) string { return vars[k] }, io.Discard) }()
+	waitFor(t, "run() to open its port", func() bool { return accepts(t, addr) })
+	time.Sleep(1500 * time.Millisecond) // let the lock wait start on the proxied connection
+
+	freeze()
+	time.Sleep(1500 * time.Millisecond) // let the next lock attempt hang on the frozen connection
+	start := time.Now()
+	stop()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("run() error = %v, want nil for a stop during start-up", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("run() did not return within 20s")
 	}
 	if took := time.Since(start); took > 3*time.Second {
 		t.Fatalf("run() took %v to stop with a 1s shutdown timeout", took.Round(100*time.Millisecond))

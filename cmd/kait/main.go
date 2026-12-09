@@ -45,31 +45,18 @@ func run(ctx context.Context, getenv func(string) string, logw io.Writer) error 
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
-	defer func() { _ = ln.Close() }() // Shutdown also closes it; a second Close does nothing.
-
-	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	pool, err := pgxpool.New(ctx, cfg.DatabaseURL) // connects on first use
 	if err != nil {
+		_ = ln.Close()
 		return fmt.Errorf("open database: %w", err)
 	}
-	poolClosed := false
-	defer func() {
-		if !poolClosed {
-			pool.Close()
-		}
-	}()
-	if err := migrate.Up(ctx, pool); err != nil {
-		if ctx.Err() != nil {
-			log.Info("stopped", "during", "start-up") // a signal, not a failure
-			return nil
-		}
-		return err
-	}
 
+	// Serve while migrating: /healthz answers at once, and /readyz gives 503 until the
+	// migrations are done.
 	srv := &http.Server{
 		Handler:           server.NewHandler(pool),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	log.Info("listening", "addr", ln.Addr().String())
 	serveErr := make(chan error, 1)
 	go func() {
 		err := srv.Serve(ln)
@@ -78,23 +65,43 @@ func run(ctx context.Context, getenv func(string) string, logw io.Writer) error 
 		}
 		serveErr <- err
 	}()
+	log.Info("listening", "addr", ln.Addr().String())
+
+	// stop shuts the server down and closes the pool, both within the shutdown timeout.
+	stop := func() error {
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)
+		defer cancel()
+		shutdownErr := srv.Shutdown(shutdownCtx)
+		closeWithin(shutdownCtx, pool)
+		if shutdownErr != nil {
+			return fmt.Errorf("shutdown: %w", shutdownErr)
+		}
+		return <-serveErr
+	}
+
+	if err := migrate.Up(ctx, pool); err != nil {
+		if ctx.Err() == nil {
+			return errors.Join(err, stop())
+		}
+		// A signal during start-up is a stop, not a failure.
+		if err := stop(); err != nil {
+			return err
+		}
+		log.Info("stopped", "during", "start-up")
+		return nil
+	}
 
 	select {
 	case err := <-serveErr:
+		pool.Close()
 		return fmt.Errorf("serve: %w", err)
 	case <-ctx.Done():
 	}
-
-	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)
-	defer cancel()
-	shutdownErr := srv.Shutdown(shutdownCtx)
-	poolClosed = true
-	closeWithin(shutdownCtx, pool)
-	if shutdownErr != nil {
-		return fmt.Errorf("shutdown: %w", shutdownErr)
+	if err := stop(); err != nil {
+		return err
 	}
 	log.Info("stopped")
-	return <-serveErr
+	return nil
 }
 
 // closeWithin closes the pool, but waits for it only until ctx ends. pgx can take

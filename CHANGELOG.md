@@ -11,13 +11,15 @@ Every notable change to Kait is written here. The format follows
 - `kait` binary that reads its configuration from `KAIT_*` environment variables, logs JSON to
   stderr, applies the embedded SQL migrations at start-up and serves HTTP until SIGTERM or SIGINT.
 - `GET /healthz` (the process runs) and `GET /readyz` (Postgres answers and no migration is
-  pending).
+  pending). Both answer from the moment the port opens, also while migrations run.
 - Graceful shutdown: the server stops taking connections and finishes requests in progress within
   `KAIT_SHUTDOWN_TIMEOUT` (default 15s).
 - Migrations hold a Postgres advisory lock, so instances that start together apply each migration
   once.
-- Configuration errors name each bad variable and never show the database password. A bad or
-  taken listen address fails before the database changes.
+- Configuration errors name each bad variable and never show the database password.
+  `KAIT_DATABASE_URL` must be a `postgres://` or `postgresql://` URL with a host, so the `PG*`
+  variables can never choose the database. A bad or taken listen address fails before the database
+  changes.
 - A stop signal during start-up (for example while another instance holds the migration lock)
   ends the process cleanly, with exit code 0.
 - The first migration, which creates the `tenants` table.
