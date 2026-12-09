@@ -39,7 +39,9 @@ database.
 Keep `KAIT_SHUTDOWN_TIMEOUT` above 2s. `GET /readyz` waits up to 2s for Postgres, so a shorter
 timeout can end a stop with an error while a readiness check is still running.
 
-The first SIGTERM or SIGINT starts a graceful stop. A second one ends the process at once.
+The first SIGTERM or SIGINT starts a graceful stop. A second one ends the process at once,
+unless the signal was ignored when Kait started (as SIGINT is for a background job of a
+non-interactive shell); then only SIGTERM can end it early.
 
 ## Test
 

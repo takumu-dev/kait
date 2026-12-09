@@ -70,6 +70,7 @@ func serve(ctx context.Context, getenv func(string) string, logw io.Writer) erro
 	srv := &http.Server{
 		Handler:           httpapi.NewHandler(pool),
 		ReadHeaderTimeout: 10 * time.Second,
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelError), // net/http's own errors, as JSON
 	}
 	serveErr := make(chan error, 1)
 	go func() {
