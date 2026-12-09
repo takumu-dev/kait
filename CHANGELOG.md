@@ -18,7 +18,9 @@ Every notable change to Kait is written here. The format follows
   once.
 - Configuration errors name each bad variable and never show the database password.
   `KAIT_DATABASE_URL` must be a full `postgres://` or `postgresql://` URL that names the user,
-  host, port and database, so the `PG*` variables can never choose the server or the database. A bad or taken listen address fails before the database
+  host, port and database, so the `PG*` variables can never choose the server or the database.
+  Kait also checks that the driver reads the same user, host, port and database as the URL shows,
+  so a host list or a query parameter such as `dbname=` cannot change them. A bad or taken listen address fails before the database
   changes.
 - A stop signal during start-up (for example while another instance holds the migration lock)
   ends the process cleanly, with exit code 0.

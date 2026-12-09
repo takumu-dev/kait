@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -40,8 +41,10 @@ func Load(getenv func(string) string) (Config, error) {
 	default:
 		if err := checkDatabaseURL(c.DatabaseURL); err != nil {
 			errs = append(errs, fmt.Errorf("KAIT_DATABASE_URL %w", err))
-		} else if _, err := pgxpool.ParseConfig(c.DatabaseURL); err != nil {
+		} else if pc, err := pgxpool.ParseConfig(c.DatabaseURL); err != nil {
 			errs = append(errs, fmt.Errorf("KAIT_DATABASE_URL: %w", err)) // pgx masks the password
+		} else if err := checkPgxAgrees(c.DatabaseURL, pc.ConnConfig.Config); err != nil {
+			errs = append(errs, fmt.Errorf("KAIT_DATABASE_URL %w", err))
 		}
 	}
 	if c.HTTPAddr == "" {
@@ -112,6 +115,21 @@ func checkDatabaseURL(s string) error {
 	}
 	if strings.Trim(u.Path, "/") == "" {
 		return errors.New("must name a database, or pgx takes it from PGDATABASE")
+	}
+	return nil
+}
+
+// checkPgxAgrees makes sure that pgx connects to exactly the user, host, port and
+// database that the URL names. pgx parses URLs its own way: it splits hosts at commas,
+// lets query parameters such as dbname= replace parts of the URL, and trims spaces.
+// s has passed checkDatabaseURL.
+func checkPgxAgrees(s string, pc pgconn.Config) error {
+	u, _ := url.Parse(s)
+	port, _ := strconv.ParseUint(u.Port(), 10, 16)
+	// A list of hosts never matches: url.Parse keeps the commas in the host name.
+	if pc.User != u.User.Username() || pc.Host != u.Hostname() || uint64(pc.Port) != port ||
+		pc.Database != strings.TrimPrefix(u.Path, "/") {
+		return errors.New("must name one user, host, port and database, with no query parameter that changes them")
 	}
 	return nil
 }

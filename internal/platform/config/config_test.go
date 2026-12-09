@@ -81,6 +81,13 @@ func TestLoadRejectsBadValues(t *testing.T) {
 		{"KAIT_DATABASE_URL", "postgres:///kait"},
 		{"KAIT_DATABASE_URL", "postgress://kait@db/kait?sslmode=disable"},
 		{"KAIT_DATABASE_URL", "host=db user=kait"},
+		{"KAIT_DATABASE_URL", "postgres://kait@db:5432,other:5432/kait"},
+		{"KAIT_DATABASE_URL", "postgres://kait@db:5432/kait#frag"},
+		{"KAIT_DATABASE_URL", "postgres://kait@db:5432/kait?user="},
+		{"KAIT_DATABASE_URL", "postgres://kait@db:5432/kait?host="},
+		{"KAIT_DATABASE_URL", "postgres://kait@db:6543/kait?port="},
+		{"KAIT_DATABASE_URL", "postgres://kait@,:5432/kait"},
+		{"KAIT_DATABASE_URL", "postgres://kait@db:5432/kait?dbname=other"},
 		{"KAIT_DATABASE_URL", "postgres://db:5432/kait"},
 		{"KAIT_DATABASE_URL", "postgres://kait@db:5432/"},
 		{"KAIT_DATABASE_URL", "postgres://kait@db/kait"},
@@ -125,5 +132,28 @@ func TestLoadDoesNotShowTheDatabasePassword(t *testing.T) {
 		if strings.Contains(err.Error(), "s3cret") {
 			t.Errorf("Load() error shows the password: %v", err)
 		}
+	}
+}
+
+func TestLoadSaysWhatIsWrongWithTheDatabaseURL(t *testing.T) {
+	tests := []struct {
+		url, want string
+	}{
+		{"POSTGRES://kait@db:5432/kait", "must start with postgres://"},
+		{"postgres://kait:top@secret@db:5432/kait", "%40"},
+		{"postgres://kait@:5432/kait", "must name a host"},
+		{"postgres://kait@db/kait", "must name a port"},
+		{"postgres://db:5432/kait", "must name a user"},
+		{"postgres://kait@db:5432/", "must name a database"},
+		{"postgres://kait@db:5432/kait?dbname=other", "no query parameter"},
+		{"postgres://kait@db:5432/kait ", "white space"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.url, func(t *testing.T) {
+			_, err := config.Load(env(map[string]string{"KAIT_DATABASE_URL": tt.url}))
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("Load() error = %v, want it to contain %q", err, tt.want)
+			}
+		})
 	}
 }
