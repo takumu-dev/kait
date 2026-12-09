@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -45,15 +46,21 @@ func HasPending(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	var table *string
-	if err := pool.QueryRow(ctx, "SELECT to_regclass('goose_db_version')::text").Scan(&table); err != nil {
+	// goose keeps its table in current_schema(). Name it in full: an unqualified name
+	// can find another schema's table on the search path, and pgx caches the plan.
+	var schema, table *string
+	err = pool.QueryRow(ctx,
+		"SELECT current_schema(), to_regclass(format('%I.goose_db_version', current_schema()))::text").
+		Scan(&schema, &table)
+	if err != nil {
 		return false, fmt.Errorf("check pending migrations: %w", err)
 	}
 	if table == nil {
 		return true, nil
 	}
 	var current int64
-	err = pool.QueryRow(ctx, "SELECT coalesce(max(version_id), 0) FROM goose_db_version").Scan(&current)
+	versions := pgx.Identifier{*schema, "goose_db_version"}.Sanitize()
+	err = pool.QueryRow(ctx, "SELECT coalesce(max(version_id), 0) FROM "+versions).Scan(&current)
 	if err != nil {
 		return false, fmt.Errorf("check pending migrations: %w", err)
 	}

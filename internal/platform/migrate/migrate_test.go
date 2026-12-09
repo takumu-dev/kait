@@ -70,3 +70,21 @@ func TestHasPendingWritesNothing(t *testing.T) {
 		t.Fatalf("HasPending() created %s; a readiness check must not write", *table)
 	}
 }
+
+func TestHasPendingLooksInTheSchemaThatMigrationsUse(t *testing.T) {
+	url := pgtest.NewDatabaseURL(t)
+	pool := pgtest.NewPoolFor(t, url)
+	if _, err := migrate.Up(t.Context(), pool); err != nil {
+		t.Fatalf("Up() into public: %v", err)
+	}
+	if _, err := pool.Exec(t.Context(), "CREATE SCHEMA app2"); err != nil {
+		t.Fatalf("create schema: %v", err)
+	}
+
+	// With app2 first on the search path, migrations go to app2, which has none yet.
+	app2 := pgtest.NewPoolFor(t, url+"&search_path=app2,public")
+	pending, err := migrate.HasPending(t.Context(), app2)
+	if err != nil || !pending {
+		t.Fatalf("HasPending() with search_path=app2,public = %v, %v; want true, nil", pending, err)
+	}
+}

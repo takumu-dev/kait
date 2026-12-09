@@ -73,7 +73,13 @@ func NewDatabaseURL(t testing.TB) string {
 // NewPool creates an empty database and returns a pool for it. The pool closes when the test ends.
 func NewPool(t testing.TB) *pgxpool.Pool {
 	t.Helper()
-	pool, err := pgxpool.New(t.Context(), NewDatabaseURL(t))
+	return NewPoolFor(t, NewDatabaseURL(t))
+}
+
+// NewPoolFor returns a pool for url. The pool closes when the test ends.
+func NewPoolFor(t testing.TB, url string) *pgxpool.Pool {
+	t.Helper()
+	pool, err := pgxpool.New(t.Context(), url)
 	if err != nil {
 		t.Fatalf("pgtest: new pool: %v", err)
 	}
