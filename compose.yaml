@@ -1,0 +1,21 @@
+name: kait
+
+services:
+  postgres:
+    image: postgres:19
+    environment:
+      POSTGRES_USER: kait
+      POSTGRES_PASSWORD: kait
+      POSTGRES_DB: kait
+    ports:
+      - "127.0.0.1:${KAIT_PG_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kait -d kait"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+volumes:
+  postgres-data:

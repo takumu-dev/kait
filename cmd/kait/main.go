@@ -1,0 +1,119 @@
+// Command kait runs the Kait webhook delivery service.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/takumu-dev/kait/internal/httpapi"
+	"github.com/takumu-dev/kait/internal/platform/config"
+	"github.com/takumu-dev/kait/internal/platform/migrate"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, os.Getenv, os.Stderr); err != nil {
+		fmt.Fprintln(os.Stderr, "kait:", err)
+		os.Exit(1)
+	}
+}
+
+// run starts the service and blocks until ctx ends, then shuts down.
+func run(ctx context.Context, getenv func(string) string, logw io.Writer) error {
+	cfg, err := config.Load(getenv)
+	if err != nil {
+		return err
+	}
+
+	log := slog.New(slog.NewJSONHandler(logw, &slog.HandlerOptions{Level: cfg.LogLevel}))
+
+	// Listen first, so a bad or taken address fails before the database changes.
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", cfg.HTTPAddr)
+	if err != nil {
+		return fmt.Errorf("listen: %w", err)
+	}
+	pool, err := pgxpool.New(ctx, cfg.DatabaseURL) // connects on first use
+	if err != nil {
+		_ = ln.Close()
+		return fmt.Errorf("open database: %w", err)
+	}
+
+	// Serve while migrating: /healthz answers at once, and /readyz gives 503 until the
+	// migrations are done.
+	srv := &http.Server{
+		Handler:           httpapi.NewHandler(pool),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	serveErr := make(chan error, 1)
+	go func() {
+		err := srv.Serve(ln)
+		if errors.Is(err, http.ErrServerClosed) {
+			err = nil // Shutdown started.
+		}
+		serveErr <- err
+	}()
+	log.Info("listening", "addr", ln.Addr().String())
+
+	// stop shuts the server down and closes the pool, both within the shutdown timeout.
+	stop := func() error {
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)
+		defer cancel()
+		shutdownErr := srv.Shutdown(shutdownCtx)
+		closeWithin(shutdownCtx, pool)
+		if shutdownErr != nil {
+			return fmt.Errorf("shutdown: %w", shutdownErr)
+		}
+		return <-serveErr
+	}
+
+	if err := migrate.Up(ctx, pool); err != nil {
+		if ctx.Err() == nil {
+			return errors.Join(err, stop())
+		}
+		// A signal during start-up is a stop, not a failure.
+		if err := stop(); err != nil {
+			return err
+		}
+		log.Info("stopped", "during", "start-up")
+		return nil
+	}
+
+	select {
+	case err := <-serveErr:
+		pool.Close()
+		return fmt.Errorf("serve: %w", err)
+	case <-ctx.Done():
+	}
+	if err := stop(); err != nil {
+		return err
+	}
+	log.Info("stopped")
+	return nil
+}
+
+// closeWithin closes the pool, but waits for it only until ctx ends. pgx can take
+// up to 15s to close a connection to a server that does not answer.
+func closeWithin(ctx context.Context, pool *pgxpool.Pool) {
+	closed := make(chan struct{})
+	go func() {
+		pool.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-ctx.Done():
+	}
+}
