@@ -1,5 +1,22 @@
 # Contributing
 
+## Layout
+
+Packages follow the domain, not technical layers:
+
+- `internal/tenancy`, `internal/endpoint` and `internal/delivery` hold the domain. Each keeps its
+  rules in plain Go types (a state change is a method that needs no database) and its SQL next to
+  them, behind a small package interface.
+- `internal/signing` signs and verifies requests per the Standard Webhooks spec.
+- `internal/httpapi` and `internal/web` are thin: they decode a request, call a domain package and
+  encode the answer.
+- `internal/platform` holds shared infrastructure: configuration, migrations and test helpers.
+- `cmd/kait` wires the process together.
+
+Domain packages never import `httpapi`, `web` or `cmd`, and `platform` imports no domain package.
+Add an interface only where two implementations exist; the clock and the outbound HTTP client are
+injected.
+
 ## Branches
 
 Kait uses [git flow](https://nvie.com/posts/a-successful-git-branching-model/):

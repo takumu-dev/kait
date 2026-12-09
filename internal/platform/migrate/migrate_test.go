@@ -4,8 +4,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/takumu-dev/kait/internal/migrate"
-	"github.com/takumu-dev/kait/internal/pgtest"
+	"github.com/takumu-dev/kait/internal/platform/migrate"
+	"github.com/takumu-dev/kait/internal/platform/pgtest"
 )
 
 func TestMain(m *testing.M) { os.Exit(pgtest.Main(m)) }

@@ -7,7 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/takumu-dev/kait/internal/pgtest"
+	"github.com/takumu-dev/kait/internal/platform/pgtest"
 )
 
 func TestUpIsSafeWhenInstancesStartTogether(t *testing.T) {

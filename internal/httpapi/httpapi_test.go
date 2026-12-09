@@ -1,4 +1,4 @@
-package server_test
+package httpapi_test
 
 import (
 	"net/http"
@@ -8,9 +8,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/takumu-dev/kait/internal/migrate"
-	"github.com/takumu-dev/kait/internal/pgtest"
-	"github.com/takumu-dev/kait/internal/server"
+	"github.com/takumu-dev/kait/internal/httpapi"
+	"github.com/takumu-dev/kait/internal/platform/migrate"
+	"github.com/takumu-dev/kait/internal/platform/pgtest"
 )
 
 func TestMain(m *testing.M) { os.Exit(pgtest.Main(m)) }
@@ -34,7 +34,7 @@ func get(t *testing.T, h http.Handler, path string) int {
 }
 
 func TestHealthzAnswersWhilePostgresIsDown(t *testing.T) {
-	if code := get(t, server.NewHandler(downPool(t)), "/healthz"); code != http.StatusOK {
+	if code := get(t, httpapi.NewHandler(downPool(t)), "/healthz"); code != http.StatusOK {
 		t.Fatalf("GET /healthz = %d, want 200", code)
 	}
 }
@@ -44,19 +44,19 @@ func TestReadyzAnswersWhenTheSchemaIsCurrent(t *testing.T) {
 	if err := migrate.Up(t.Context(), pool); err != nil {
 		t.Fatalf("Up() error = %v", err)
 	}
-	if code := get(t, server.NewHandler(pool), "/readyz"); code != http.StatusOK {
+	if code := get(t, httpapi.NewHandler(pool), "/readyz"); code != http.StatusOK {
 		t.Fatalf("GET /readyz = %d, want 200", code)
 	}
 }
 
 func TestReadyzFailsWhilePostgresIsDown(t *testing.T) {
-	if code := get(t, server.NewHandler(downPool(t)), "/readyz"); code != http.StatusServiceUnavailable {
+	if code := get(t, httpapi.NewHandler(downPool(t)), "/readyz"); code != http.StatusServiceUnavailable {
 		t.Fatalf("GET /readyz = %d, want 503", code)
 	}
 }
 
 func TestReadyzFailsWhileMigrationsArePending(t *testing.T) {
-	if code := get(t, server.NewHandler(pgtest.NewPool(t)), "/readyz"); code != http.StatusServiceUnavailable {
+	if code := get(t, httpapi.NewHandler(pgtest.NewPool(t)), "/readyz"); code != http.StatusServiceUnavailable {
 		t.Fatalf("GET /readyz = %d, want 503", code)
 	}
 }

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/takumu-dev/kait/internal/config"
+	"github.com/takumu-dev/kait/internal/platform/config"
 )
 
 func env(vars map[string]string) func(string) string {

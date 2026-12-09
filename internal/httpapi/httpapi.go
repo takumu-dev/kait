@@ -1,5 +1,5 @@
-// Package server holds the HTTP handler of the API process.
-package server
+// Package httpapi holds the HTTP handler of the API process.
+package httpapi
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/takumu-dev/kait/internal/migrate"
+	"github.com/takumu-dev/kait/internal/platform/migrate"
 )
 
 // readyTimeout bounds the Postgres checks of one readiness probe.

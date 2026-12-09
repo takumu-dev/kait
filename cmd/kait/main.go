@@ -16,9 +16,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/takumu-dev/kait/internal/config"
-	"github.com/takumu-dev/kait/internal/migrate"
-	"github.com/takumu-dev/kait/internal/server"
+	"github.com/takumu-dev/kait/internal/httpapi"
+	"github.com/takumu-dev/kait/internal/platform/config"
+	"github.com/takumu-dev/kait/internal/platform/migrate"
 )
 
 func main() {
@@ -54,7 +54,7 @@ func run(ctx context.Context, getenv func(string) string, logw io.Writer) error 
 	// Serve while migrating: /healthz answers at once, and /readyz gives 503 until the
 	// migrations are done.
 	srv := &http.Server{
-		Handler:           server.NewHandler(pool),
+		Handler:           httpapi.NewHandler(pool),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	serveErr := make(chan error, 1)
