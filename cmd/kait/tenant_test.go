@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -120,10 +121,14 @@ func TestTheKeyFromTenantCreateAuthenticates(t *testing.T) {
 
 func TestRequestsWithoutAValidKeyGet401(t *testing.T) {
 	a := newTenant(t)
+	wrongLast := "x"
+	if strings.HasSuffix(a.key, "x") {
+		wrongLast = "y" // the secret must really differ
+	}
 	for _, key := range []string{
 		"",                                       // no Authorization header
 		"not-a-key",                              // malformed
-		a.key[:len(a.key)-1] + "x",               // right prefix, wrong secret
+		a.key[:len(a.key)-1] + wrongLast,         // right prefix, wrong secret
 		"kait_00000000_" + a.key[len(a.key)-32:], // unknown prefix
 	} {
 		code, body := api{t: t, addr: a.addr, key: key}.do(http.MethodGet, "/v1/consumers", nil)

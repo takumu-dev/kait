@@ -35,7 +35,7 @@ LIMIT sqlc.arg(row_limit);
 SELECT * FROM endpoints WHERE consumer_id = $1 AND id = $2;
 
 -- name: UpdateEndpoint :one
-UPDATE endpoints SET url = $3, description = $4, event_types = $5, state = $6, updated_at = now()
+UPDATE endpoints SET url = $3, description = $4, event_types = $5, state = $6, updated_at = clock_timestamp()
 WHERE consumer_id = $1 AND id = $2
 RETURNING *;
 

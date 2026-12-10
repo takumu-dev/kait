@@ -367,7 +367,7 @@ func (q *Queries) UpdateConsumer(ctx context.Context, arg UpdateConsumerParams) 
 }
 
 const updateEndpoint = `-- name: UpdateEndpoint :one
-UPDATE endpoints SET url = $3, description = $4, event_types = $5, state = $6, updated_at = now()
+UPDATE endpoints SET url = $3, description = $4, event_types = $5, state = $6, updated_at = clock_timestamp()
 WHERE consumer_id = $1 AND id = $2
 RETURNING id, consumer_id, url, description, event_types, state, secret, created_at, updated_at
 `

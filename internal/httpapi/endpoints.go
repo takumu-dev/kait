@@ -31,7 +31,7 @@ func toEndpointJSON(e endpoint.Endpoint) endpointJSON {
 }
 
 type endpointInput struct {
-	URL         string             `json:"url"`
+	URL         optional[string]   `json:"url"`
 	Description optional[string]   `json:"description"`
 	EventTypes  optional[[]string] `json:"event_types"`
 }
@@ -45,14 +45,14 @@ func createEndpoint(pool *pgxpool.Pool) http.HandlerFunc {
 		for _, f := range []struct {
 			name string
 			null bool
-		}{{"description", in.Description.null()}, {"event_types", in.EventTypes.null()}} {
+		}{{"url", in.URL.null()}, {"description", in.Description.null()}, {"event_types", in.EventTypes.null()}} {
 			if f.null {
 				writeProblem(w, http.StatusUnprocessableEntity, "validation", f.name+": cannot be null")
 				return
 			}
 		}
 		e, err := endpoint.CreateEndpoint(r.Context(), pool, tenantOf(r), r.PathValue("consumer"), endpoint.NewEndpoint{
-			URL: in.URL, Description: in.Description.or(""), EventTypes: in.EventTypes.or(nil),
+			URL: in.URL.or(""), Description: in.Description.or(""), EventTypes: in.EventTypes.or(nil),
 		})
 		if err != nil {
 			writeError(w, r, err)

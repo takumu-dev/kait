@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -214,25 +215,72 @@ func (e Endpoint) validate() error {
 // maxURLLen is the longest endpoint URL Kait stores.
 const maxURLLen = 2048
 
-// checkURL accepts an absolute http:// or https:// URL with a host, in plain
-// ASCII without spaces or the characters that RFC 3986 never allows, and with a
-// port from 1 to 65535 when it names one. An international host must be written
-// in its xn-- form.
+// checkURL accepts an absolute http:// or https:// URL with a host: at most 2048
+// characters of printable ASCII without spaces or the characters that RFC 3986
+// never allows, every % followed by two hex digits, brackets only around an IPv6
+// host, at most one #, and a port from 1 to 65535 when it names one. An
+// international host must be written in its xn-- form.
 func checkURL(s string) error {
-	bad := &ValidationError{Field: "url", Reason: "must be an absolute http:// or https:// URL with a host, at most 2048 characters of plain ASCII"}
-	if len(s) > maxURLLen || strings.ContainsFunc(s, isNotURLChar) {
-		return bad
+	bad := func(reason string) error { return &ValidationError{Field: "url", Reason: reason} }
+	switch {
+	case len(s) > maxURLLen:
+		return bad("must be at most 2048 characters")
+	case strings.ContainsFunc(s, isNotURLChar):
+		return bad("may only hold printable ASCII, without spaces or \"<>\\^`{|}")
+	case !validEscapes(s):
+		return bad("may only use % before two hex digits")
+	case strings.Count(s, "#") > 1:
+		return bad("may hold at most one #")
 	}
 	u, err := url.Parse(s)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
-		return bad
+		return bad("must be an absolute http:// or https:// URL with a host")
+	}
+	// Everything after the authority: the path, the query and the fragment.
+	afterScheme := strings.TrimPrefix(s, u.Scheme+"://")
+	rest := afterScheme[len(afterScheme):]
+	if i := strings.IndexAny(afterScheme, "/?#"); i >= 0 {
+		rest = afterScheme[i:]
+	}
+	if strings.ContainsAny(rest, "[]") {
+		return bad("may only use brackets around an IPv6 host")
+	}
+	if _, err := netip.ParseAddr(u.Hostname()); err != nil && !isDNSName(u.Hostname()) {
+		return bad("must name its host in ASCII; write an international host in its xn-- form")
+	}
+	if strings.HasSuffix(u.Host, ":") || strings.HasPrefix(u.Port(), "0") {
+		return bad("the port must be from 1 to 65535")
 	}
 	if p := u.Port(); p != "" {
 		if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
-			return &ValidationError{Field: "url", Reason: "the port must be from 1 to 65535"}
+			return bad("the port must be from 1 to 65535")
 		}
 	}
 	return nil
+}
+
+// validEscapes reports whether every % in s starts a two-hex-digit escape.
+func validEscapes(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] != '%' {
+			continue
+		}
+		if i+2 >= len(s) || !isHex(s[i+1]) || !isHex(s[i+2]) {
+			return false
+		}
+	}
+	return true
+}
+
+func isHex(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
+}
+
+// isDNSName reports whether s holds only ASCII letters, digits, '-' and '.'.
+func isDNSName(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '-' && r != '.'
+	})
 }
 
 // isNotURLChar reports a rune that may not appear in an endpoint URL: anything
