@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/takumu-dev/kait/internal/endpoint"
@@ -45,13 +47,14 @@ const maxBody = 256 << 10
 // names matched exactly, no duplicate or unknown members, and valid UTF-8. On a bad
 // body it answers with a problem and returns false.
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
-	err := jsonv2.UnmarshalRead(http.MaxBytesReader(w, r.Body, maxBody), v, jsonv2.RejectUnknownMembers(true))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 	var tooLarge *http.MaxBytesError
-	switch {
-	case errors.As(err, &tooLarge):
+	if errors.As(err, &tooLarge) {
 		writeProblem(w, http.StatusRequestEntityTooLarge, "payload-too-large", "the body is larger than 256 KiB")
 		return false
-	case err != nil:
+	}
+	// json/v2 reads null into a struct as its zero value, so check for an object first.
+	if err != nil || jsontext.Value(body).Kind() != '{' || jsonv2.Unmarshal(body, v, jsonv2.RejectUnknownMembers(true)) != nil {
 		writeProblem(w, http.StatusBadRequest, "bad-request", "the body is not one valid JSON object with the documented members")
 		return false
 	}

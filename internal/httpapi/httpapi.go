@@ -5,6 +5,8 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -53,16 +55,35 @@ func NewHandler(pool *pgxpool.Pool, started func() bool, log *slog.Logger) http.
 	// A pattern with a method wins over the same path without one, so these catch
 	// only the methods that the path does not serve.
 	for path, methods := range paths {
+		if slices.Contains(methods, http.MethodGet) {
+			methods = append(methods, http.MethodHead) // a GET pattern also serves HEAD
+		}
+		slices.Sort(methods)
 		allow := strings.Join(methods, ", ")
 		mux.HandleFunc(path, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Allow", allow)
 			writeProblem(w, http.StatusMethodNotAllowed, "method-not-allowed", "this path allows "+allow)
 		})
 	}
-	mux.HandleFunc("/v1/", func(w http.ResponseWriter, _ *http.Request) {
+	notFound := func(w http.ResponseWriter, _ *http.Request) {
 		writeProblem(w, http.StatusNotFound, "not-found", "no such route")
+	}
+	mux.HandleFunc("/v1/", notFound)
+	mux.HandleFunc("/v1", notFound)
+	return withLogger(log, cleanPathsOnly(mux, notFound))
+}
+
+// cleanPathsOnly answers 404 for a /v1 path that ServeMux would clean and redirect
+// (//, /./ or /../ in it), so every /v1 answer stays a problem details body.
+func cleanPathsOnly(next http.Handler, notFound http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		if strings.HasPrefix(p, "/v1") && path.Clean(p) != strings.TrimSuffix(p, "/") {
+			notFound(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
 	})
-	return withLogger(log, mux)
 }
 
 type logKey struct{}

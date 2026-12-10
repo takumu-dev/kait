@@ -60,6 +60,7 @@ func TestBodiesThatAreNotOneStrictJSONObjectGet400(t *testing.T) {
 		`{"name":"two"}{"name":"objects"}`,
 		`{"NAME":"x"}`,
 		`{"name":"a","name":"b"}`,
+		`null`,
 	} {
 		code, _, got := a.raw(http.MethodPost, "/v1/consumers", map[string]string{"Authorization": "Bearer " + a.key}, []byte(body))
 		if code != http.StatusBadRequest || got["type"] != "urn:kait:problem:bad-request" {
@@ -87,10 +88,29 @@ func TestUnknownRoutesAndMethodsGetProblemDetails(t *testing.T) {
 		{http.MethodPut, "/v1/consumers", http.StatusMethodNotAllowed, "method-not-allowed"},
 		{http.MethodPost, "/v1/consumers/x", http.StatusMethodNotAllowed, "method-not-allowed"},
 		{http.MethodGet, "/v1/nothing", http.StatusNotFound, "not-found"},
+		{http.MethodGet, "/v1/consumers//x", http.StatusNotFound, "not-found"},
+		{http.MethodGet, "/v1/consumers/./x", http.StatusNotFound, "not-found"},
+		{http.MethodGet, "/v1/consumers/x/../y", http.StatusNotFound, "not-found"},
+		{http.MethodGet, "/v1", http.StatusNotFound, "not-found"},
 	} {
 		code, hdr, got := a.raw(c.method, c.path, map[string]string{"Authorization": "Bearer " + a.key}, nil)
 		if code != c.status || got["type"] != "urn:kait:problem:"+c.problem || hdr.Get("Content-Type") != "application/problem+json" {
 			t.Errorf("%s %s: %d %s %v, want %d %s as application/problem+json", c.method, c.path, code, hdr.Get("Content-Type"), got, c.status, c.problem)
 		}
+	}
+}
+
+func TestAllowListsHEADWithGET(t *testing.T) {
+	a := newTenant(t)
+	_, hdr, _ := a.raw(http.MethodPut, "/v1/consumers", map[string]string{"Authorization": "Bearer " + a.key}, nil)
+	if got := hdr.Get("Allow"); got != "GET, HEAD, POST" {
+		t.Fatalf("Allow = %q, want GET, HEAD, POST", got)
+	}
+}
+
+func TestSpacesAfterBearerAreAllowed(t *testing.T) {
+	a := newTenant(t)
+	if code, _, got := a.raw(http.MethodGet, "/v1/consumers", map[string]string{"Authorization": "Bearer   " + a.key}, nil); code != http.StatusOK {
+		t.Fatalf("three spaces after Bearer: %d %v, want 200", code, got)
 	}
 }

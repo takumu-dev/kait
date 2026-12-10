@@ -22,6 +22,7 @@ func authenticate(pool *pgxpool.Pool, next http.Handler) http.Handler {
 		// The scheme name is case-insensitive (RFC 9110); any other scheme, or none,
 		// fails as an unknown key.
 		scheme, key, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+		key = strings.TrimLeft(key, " ") // one or more spaces may follow the scheme
 		if !strings.EqualFold(scheme, "Bearer") {
 			key = ""
 		}

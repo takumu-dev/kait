@@ -91,7 +91,7 @@ func updateConsumer(pool *pgxpool.Pool) http.HandlerFunc {
 		ch := endpoint.ConsumerChange{ExternalID: in.ExternalID.ptr()}
 		if in.Name.set {
 			if in.Name.value == nil {
-				writeProblem(w, http.StatusUnprocessableEntity, "validation", "name cannot be null")
+				writeProblem(w, http.StatusUnprocessableEntity, "validation", "name: cannot be null")
 				return
 			}
 			ch.Name = in.Name.value

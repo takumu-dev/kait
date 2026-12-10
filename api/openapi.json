@@ -3,7 +3,7 @@
   "info": {
     "title": "Kait API",
     "version": "0.1.0",
-    "description": "Manage consumers and their endpoints, publish messages, and read the delivery log. Every request needs an API key as a bearer token. Unknown /v1 routes answer 404 and unsupported methods 405, both as problem details.",
+    "description": "Manage consumers and their endpoints, publish messages, and read the delivery log. Every request needs an API key as a bearer token. Unknown /v1 routes answer 404 and unsupported methods 405 with an Allow header, both as problem details. A path with //, /./ or /../ in it is a 404.",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -313,7 +313,8 @@
         "properties": {
           "name": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Not blank; valid UTF-8 without NUL characters. null is refused."
           },
           "external_id": {
             "oneOf": [
