@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -66,6 +67,9 @@ func CreateEndpoint(ctx context.Context, db store.DBTX, tenant uuid.UUID, consum
 		EventTypes:  nonNil(e.EventTypes),
 		Secret:      newSecret(),
 	})
+	if isForeignKeyViolation(err) {
+		return Endpoint{}, ErrNotFound // the consumer was deleted since the lookup
+	}
 	if err != nil {
 		return Endpoint{}, fmt.Errorf("create endpoint: %w", err)
 	}
@@ -123,13 +127,30 @@ type EndpointChange struct {
 	State       *State
 }
 
-// UpdateEndpoint changes the endpoint that endpointRef names and returns it. The
-// signing secret never changes here.
-func UpdateEndpoint(ctx context.Context, db store.DBTX, tenant uuid.UUID, consumerRef, endpointRef string, ch EndpointChange) (Endpoint, error) {
-	e, err := EndpointByRef(ctx, db, tenant, consumerRef, endpointRef)
+// UpdateEndpoint changes the endpoint that endpointRef names and returns it. It
+// locks the row while it merges the change, so changes made at the same time are
+// all kept. The signing secret never changes here.
+func UpdateEndpoint(ctx context.Context, db Beginner, tenant uuid.UUID, consumerRef, endpointRef string, ch EndpointChange) (out Endpoint, err error) {
+	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		out, err = updateEndpoint(ctx, tx, tenant, consumerRef, endpointRef, ch)
+		return err
+	})
+	return out, err
+}
+
+func updateEndpoint(ctx context.Context, db store.DBTX, tenant uuid.UUID, consumerRef, endpointRef string, ch EndpointChange) (Endpoint, error) {
+	found, err := EndpointByRef(ctx, db, tenant, consumerRef, endpointRef)
 	if err != nil {
 		return Endpoint{}, err
 	}
+	locked, err := store.New(db).LockEndpoint(ctx, store.LockEndpointParams{ConsumerID: found.ConsumerID, ID: found.ID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Endpoint{}, ErrNotFound
+	}
+	if err != nil {
+		return Endpoint{}, fmt.Errorf("lock endpoint: %w", err)
+	}
+	e := fromRow(locked)
 	if ch.URL != nil {
 		e.URL = *ch.URL
 	}
@@ -173,9 +194,8 @@ func DeleteEndpoint(ctx context.Context, db store.DBTX, tenant uuid.UUID, consum
 
 // validate checks the fields that a tenant sets on an endpoint.
 func (e Endpoint) validate() error {
-	u, err := url.Parse(e.URL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
-		return &ValidationError{Field: "url", Reason: "must be an absolute http:// or https:// URL with a host"}
+	if err := checkURL(e.URL); err != nil {
+		return err
 	}
 	if e.State != Active && e.State != Disabled {
 		return &ValidationError{Field: "state", Reason: "must be active or disabled"}
@@ -189,6 +209,36 @@ func (e Endpoint) validate() error {
 		}
 	}
 	return nil
+}
+
+// maxURLLen is the longest endpoint URL Kait stores.
+const maxURLLen = 2048
+
+// checkURL accepts an absolute http:// or https:// URL with a host, in plain
+// ASCII without spaces or the characters that RFC 3986 never allows, and with a
+// port from 1 to 65535 when it names one. An international host must be written
+// in its xn-- form.
+func checkURL(s string) error {
+	bad := &ValidationError{Field: "url", Reason: "must be an absolute http:// or https:// URL with a host, at most 2048 characters of plain ASCII"}
+	if len(s) > maxURLLen || strings.ContainsFunc(s, isNotURLChar) {
+		return bad
+	}
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		return bad
+	}
+	if p := u.Port(); p != "" {
+		if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
+			return &ValidationError{Field: "url", Reason: "the port must be from 1 to 65535"}
+		}
+	}
+	return nil
+}
+
+// isNotURLChar reports a rune that may not appear in an endpoint URL: anything
+// outside printable ASCII, a space, and the characters "<>\^`{|}.
+func isNotURLChar(r rune) bool {
+	return r <= ' ' || r > '~' || strings.ContainsRune("\"<>\\^`{|}", r)
 }
 
 func isEventTypeName(s string) bool {

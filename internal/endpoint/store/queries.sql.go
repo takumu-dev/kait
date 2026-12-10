@@ -276,6 +276,60 @@ func (q *Queries) ListEndpoints(ctx context.Context, arg ListEndpointsParams) ([
 	return items, nil
 }
 
+const lockConsumer = `-- name: LockConsumer :one
+SELECT id, external_id, name, created_at FROM consumers WHERE tenant_id = $1 AND id = $2 FOR UPDATE
+`
+
+type LockConsumerParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+type LockConsumerRow struct {
+	ID         uuid.UUID
+	ExternalID *string
+	Name       string
+	CreatedAt  time.Time
+}
+
+func (q *Queries) LockConsumer(ctx context.Context, arg LockConsumerParams) (LockConsumerRow, error) {
+	row := q.db.QueryRow(ctx, lockConsumer, arg.TenantID, arg.ID)
+	var i LockConsumerRow
+	err := row.Scan(
+		&i.ID,
+		&i.ExternalID,
+		&i.Name,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const lockEndpoint = `-- name: LockEndpoint :one
+SELECT id, consumer_id, url, description, event_types, state, secret, created_at, updated_at FROM endpoints WHERE consumer_id = $1 AND id = $2 FOR UPDATE
+`
+
+type LockEndpointParams struct {
+	ConsumerID uuid.UUID
+	ID         uuid.UUID
+}
+
+func (q *Queries) LockEndpoint(ctx context.Context, arg LockEndpointParams) (Endpoint, error) {
+	row := q.db.QueryRow(ctx, lockEndpoint, arg.ConsumerID, arg.ID)
+	var i Endpoint
+	err := row.Scan(
+		&i.ID,
+		&i.ConsumerID,
+		&i.Url,
+		&i.Description,
+		&i.EventTypes,
+		&i.State,
+		&i.Secret,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const updateConsumer = `-- name: UpdateConsumer :one
 UPDATE consumers SET external_id = $3, name = $4 WHERE tenant_id = $1 AND id = $2
 RETURNING id, external_id, name, created_at

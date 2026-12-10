@@ -41,3 +41,9 @@ RETURNING *;
 
 -- name: DeleteEndpoint :exec
 DELETE FROM endpoints WHERE consumer_id = $1 AND id = $2;
+
+-- name: LockConsumer :one
+SELECT id, external_id, name, created_at FROM consumers WHERE tenant_id = $1 AND id = $2 FOR UPDATE;
+
+-- name: LockEndpoint :one
+SELECT * FROM endpoints WHERE consumer_id = $1 AND id = $2 FOR UPDATE;
