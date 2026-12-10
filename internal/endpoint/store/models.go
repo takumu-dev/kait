@@ -27,6 +27,18 @@ type Consumer struct {
 	CreatedAt  time.Time
 }
 
+type Endpoint struct {
+	ID          uuid.UUID
+	ConsumerID  uuid.UUID
+	Url         string
+	Description string
+	EventTypes  []string
+	State       string
+	Secret      string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
 type Tenant struct {
 	ID        uuid.UUID
 	Name      string

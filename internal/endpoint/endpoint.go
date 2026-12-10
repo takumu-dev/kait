@@ -25,6 +25,12 @@ var ErrNotFound = errors.New("not found")
 // as a second consumer with the same external ID. Its text is the reason.
 var ErrConflict = errors.New("external_id is already in use")
 
+// isForeignKeyViolation reports whether err is Postgres's foreign_key_violation.
+func isForeignKeyViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23503"
+}
+
 // isUniqueViolation reports whether err is Postgres's unique_violation.
 func isUniqueViolation(err error) bool {
 	var pgErr *pgconn.PgError
@@ -166,12 +172,35 @@ type ConsumerChange struct {
 	Name       *string
 }
 
-// UpdateConsumer changes the consumer that ref names and returns it.
-func UpdateConsumer(ctx context.Context, db store.DBTX, tenant uuid.UUID, ref string, ch ConsumerChange) (Consumer, error) {
-	c, err := ConsumerByRef(ctx, db, tenant, ref)
+// A Beginner is a database handle that can start a transaction, such as a pool.
+type Beginner interface {
+	store.DBTX
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
+// UpdateConsumer changes the consumer that ref names and returns it. It locks the
+// row while it merges the change, so changes made at the same time are all kept.
+func UpdateConsumer(ctx context.Context, db Beginner, tenant uuid.UUID, ref string, ch ConsumerChange) (out Consumer, err error) {
+	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		out, err = updateConsumer(ctx, tx, tenant, ref, ch)
+		return err
+	})
+	return out, err
+}
+
+func updateConsumer(ctx context.Context, db store.DBTX, tenant uuid.UUID, ref string, ch ConsumerChange) (Consumer, error) {
+	found, err := ConsumerByRef(ctx, db, tenant, ref)
 	if err != nil {
 		return Consumer{}, err
 	}
+	locked, err := store.New(db).LockConsumer(ctx, store.LockConsumerParams{TenantID: tenant, ID: found.ID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Consumer{}, ErrNotFound
+	}
+	if err != nil {
+		return Consumer{}, fmt.Errorf("lock consumer: %w", err)
+	}
+	c := Consumer(locked)
 	if ch.ExternalID != nil {
 		c.ExternalID = *ch.ExternalID
 	}

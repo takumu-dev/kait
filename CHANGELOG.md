@@ -14,6 +14,13 @@ Every notable change to Kait is written here. The format follows
   own data.
 - Consumers: create, list, read, update and delete under `/v1/consumers`. A path names a consumer
   by its `con_` ID or by the tenant's own `external_id`.
+- Endpoints: create, list, read, update and delete under `/v1/consumers/{consumer}/endpoints`.
+  Each endpoint has a `whsec_` signing secret (returned on create and by `GET …/secret`), an
+  event type filter (an empty list matches every event type) and a state, `active` or
+  `disabled`. Deleting a consumer deletes its endpoints. Endpoint URLs are plain ASCII, at
+  most 2048 characters, with a port from 1 to 65535.
+- Changes to the same consumer or endpoint at the same time are all kept: an update locks the
+  row while it merges the change.
 - Prefixed IDs (`con_…`, `ten_…`) in lowercase Crockford base32, sortable by creation time.
 - Errors as RFC 9457 problem details with stable `urn:kait:problem:<name>` types; lists with
   `limit` and `after` paging; `/v1` answers 503 until start-up migrations finish.

@@ -39,6 +39,14 @@ curl -H "Authorization: Bearer $KEY" -d '{"name": "Ann", "external_id": "cust-1"
 curl -H "Authorization: Bearer $KEY" http://127.0.0.1:8080/v1/consumers/cust-1
 ```
 
+Give the consumer an endpoint. The response holds the endpoint's signing secret:
+
+```sh
+curl -H "Authorization: Bearer $KEY" \
+  -d '{"url": "https://example.com/hooks", "event_types": ["invoice.paid"]}' \
+  http://127.0.0.1:8080/v1/consumers/cust-1/endpoints
+```
+
 `api/openapi.json` describes every route, body and error.
 
 ## Configuration
