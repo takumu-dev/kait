@@ -26,3 +26,6 @@ func (o optional[T]) ptr() **T {
 	}
 	return &o.value
 }
+
+// null reports whether the field was sent as JSON null.
+func (o optional[T]) null() bool { return o.set && o.value == nil }

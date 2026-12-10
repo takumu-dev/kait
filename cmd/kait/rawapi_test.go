@@ -2,10 +2,14 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
+	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // raw sends a request exactly as given: method, path, headers and body bytes. It
@@ -33,4 +37,16 @@ func (a api) raw(method, path string, header map[string]string, body []byte) (in
 	var out map[string]any
 	_ = json.Unmarshal(b, &out)
 	return resp.StatusCode, resp.Header, out
+}
+
+// pgtestConn opens a connection to dbURL that closes when the test ends. Tests use
+// it only where a requirement is about stored state.
+func pgtestConn(t *testing.T, dbURL string) *pgx.Conn {
+	t.Helper()
+	conn, err := pgx.Connect(t.Context(), dbURL)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	return conn
 }

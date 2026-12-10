@@ -116,6 +116,12 @@ func routes(pool *pgxpool.Pool) []route {
 		{"GET /v1/consumers/{consumer}", getConsumer(pool)},
 		{"PATCH /v1/consumers/{consumer}", updateConsumer(pool)},
 		{"DELETE /v1/consumers/{consumer}", deleteConsumer(pool)},
+		{"POST /v1/consumers/{consumer}/endpoints", createEndpoint(pool)},
+		{"GET /v1/consumers/{consumer}/endpoints", listEndpoints(pool)},
+		{"GET /v1/consumers/{consumer}/endpoints/{endpoint}", getEndpoint(pool)},
+		{"PATCH /v1/consumers/{consumer}/endpoints/{endpoint}", updateEndpoint(pool)},
+		{"DELETE /v1/consumers/{consumer}/endpoints/{endpoint}", deleteEndpoint(pool)},
+		{"GET /v1/consumers/{consumer}/endpoints/{endpoint}/secret", getEndpointSecret(pool)},
 	}
 }
 

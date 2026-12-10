@@ -98,6 +98,42 @@ func (q *Queries) CreateConsumer(ctx context.Context, arg CreateConsumerParams) 
 	return i, err
 }
 
+const createEndpoint = `-- name: CreateEndpoint :one
+INSERT INTO endpoints (consumer_id, url, description, event_types, secret) VALUES ($1, $2, $3, $4, $5)
+RETURNING id, consumer_id, url, description, event_types, state, secret, created_at, updated_at
+`
+
+type CreateEndpointParams struct {
+	ConsumerID  uuid.UUID
+	Url         string
+	Description string
+	EventTypes  []string
+	Secret      string
+}
+
+func (q *Queries) CreateEndpoint(ctx context.Context, arg CreateEndpointParams) (Endpoint, error) {
+	row := q.db.QueryRow(ctx, createEndpoint,
+		arg.ConsumerID,
+		arg.Url,
+		arg.Description,
+		arg.EventTypes,
+		arg.Secret,
+	)
+	var i Endpoint
+	err := row.Scan(
+		&i.ID,
+		&i.ConsumerID,
+		&i.Url,
+		&i.Description,
+		&i.EventTypes,
+		&i.State,
+		&i.Secret,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const deleteConsumer = `-- name: DeleteConsumer :exec
 DELETE FROM consumers WHERE tenant_id = $1 AND id = $2
 `
@@ -110,6 +146,46 @@ type DeleteConsumerParams struct {
 func (q *Queries) DeleteConsumer(ctx context.Context, arg DeleteConsumerParams) error {
 	_, err := q.db.Exec(ctx, deleteConsumer, arg.TenantID, arg.ID)
 	return err
+}
+
+const deleteEndpoint = `-- name: DeleteEndpoint :exec
+DELETE FROM endpoints WHERE consumer_id = $1 AND id = $2
+`
+
+type DeleteEndpointParams struct {
+	ConsumerID uuid.UUID
+	ID         uuid.UUID
+}
+
+func (q *Queries) DeleteEndpoint(ctx context.Context, arg DeleteEndpointParams) error {
+	_, err := q.db.Exec(ctx, deleteEndpoint, arg.ConsumerID, arg.ID)
+	return err
+}
+
+const endpointByID = `-- name: EndpointByID :one
+SELECT id, consumer_id, url, description, event_types, state, secret, created_at, updated_at FROM endpoints WHERE consumer_id = $1 AND id = $2
+`
+
+type EndpointByIDParams struct {
+	ConsumerID uuid.UUID
+	ID         uuid.UUID
+}
+
+func (q *Queries) EndpointByID(ctx context.Context, arg EndpointByIDParams) (Endpoint, error) {
+	row := q.db.QueryRow(ctx, endpointByID, arg.ConsumerID, arg.ID)
+	var i Endpoint
+	err := row.Scan(
+		&i.ID,
+		&i.ConsumerID,
+		&i.Url,
+		&i.Description,
+		&i.EventTypes,
+		&i.State,
+		&i.Secret,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const listConsumers = `-- name: ListConsumers :many
@@ -157,6 +233,49 @@ func (q *Queries) ListConsumers(ctx context.Context, arg ListConsumersParams) ([
 	return items, nil
 }
 
+const listEndpoints = `-- name: ListEndpoints :many
+SELECT id, consumer_id, url, description, event_types, state, secret, created_at, updated_at FROM endpoints
+WHERE consumer_id = $1 AND ($2::uuid IS NULL OR id < $2)
+ORDER BY id DESC
+LIMIT $3
+`
+
+type ListEndpointsParams struct {
+	ConsumerID uuid.UUID
+	After      *uuid.UUID
+	RowLimit   int32
+}
+
+func (q *Queries) ListEndpoints(ctx context.Context, arg ListEndpointsParams) ([]Endpoint, error) {
+	rows, err := q.db.Query(ctx, listEndpoints, arg.ConsumerID, arg.After, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Endpoint
+	for rows.Next() {
+		var i Endpoint
+		if err := rows.Scan(
+			&i.ID,
+			&i.ConsumerID,
+			&i.Url,
+			&i.Description,
+			&i.EventTypes,
+			&i.State,
+			&i.Secret,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateConsumer = `-- name: UpdateConsumer :one
 UPDATE consumers SET external_id = $3, name = $4 WHERE tenant_id = $1 AND id = $2
 RETURNING id, external_id, name, created_at
@@ -189,6 +308,45 @@ func (q *Queries) UpdateConsumer(ctx context.Context, arg UpdateConsumerParams) 
 		&i.ExternalID,
 		&i.Name,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const updateEndpoint = `-- name: UpdateEndpoint :one
+UPDATE endpoints SET url = $3, description = $4, event_types = $5, state = $6, updated_at = now()
+WHERE consumer_id = $1 AND id = $2
+RETURNING id, consumer_id, url, description, event_types, state, secret, created_at, updated_at
+`
+
+type UpdateEndpointParams struct {
+	ConsumerID  uuid.UUID
+	ID          uuid.UUID
+	Url         string
+	Description string
+	EventTypes  []string
+	State       string
+}
+
+func (q *Queries) UpdateEndpoint(ctx context.Context, arg UpdateEndpointParams) (Endpoint, error) {
+	row := q.db.QueryRow(ctx, updateEndpoint,
+		arg.ConsumerID,
+		arg.ID,
+		arg.Url,
+		arg.Description,
+		arg.EventTypes,
+		arg.State,
+	)
+	var i Endpoint
+	err := row.Scan(
+		&i.ID,
+		&i.ConsumerID,
+		&i.Url,
+		&i.Description,
+		&i.EventTypes,
+		&i.State,
+		&i.Secret,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
