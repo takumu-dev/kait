@@ -87,3 +87,54 @@ func TestDeleteAConsumer(t *testing.T) {
 		t.Fatalf("second DELETE = %d, want 404", code)
 	}
 }
+
+func TestInvalidConsumersGet422(t *testing.T) {
+	a := newTenant(t)
+	for _, body := range []map[string]any{
+		{"name": ""},
+		{"name": "Ann", "external_id": "con_01je7jwyhvfh6rwqv0e619795n"},
+		{"name": "Ann", "external_id": ""},
+		{"name": "Ann", "external_id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},
+		{"name": "Ann", "external_id": "a/b"},
+	} {
+		code, got := a.do(http.MethodPost, "/v1/consumers", body)
+		if code != http.StatusUnprocessableEntity || got["type"] != "urn:kait:problem:validation" {
+			t.Errorf("POST %v = %d %v, want 422 validation", body, code, got)
+		}
+	}
+}
+
+func TestInvalidConsumerChangesGet422(t *testing.T) {
+	a := newTenant(t)
+	_, created := a.do(http.MethodPost, "/v1/consumers", map[string]any{"name": "Ann"})
+	path := "/v1/consumers/" + created["id"].(string)
+	for _, body := range []map[string]any{
+		{"external_id": "a/b"},
+		{"name": nil},
+		{"name": ""},
+	} {
+		code, got := a.do(http.MethodPatch, path, body)
+		if code != http.StatusUnprocessableEntity || got["type"] != "urn:kait:problem:validation" {
+			t.Errorf("PATCH %v = %d %v, want 422 validation", body, code, got)
+		}
+	}
+}
+
+func TestADuplicateExternalIDGets409(t *testing.T) {
+	a := newTenant(t)
+	a.do(http.MethodPost, "/v1/consumers", map[string]any{"name": "Ann", "external_id": "cust-1"})
+	_, bob := a.do(http.MethodPost, "/v1/consumers", map[string]any{"name": "Bob", "external_id": "cust-2"})
+
+	code, got := a.do(http.MethodPost, "/v1/consumers", map[string]any{"name": "Ann again", "external_id": "cust-1"})
+	if code != http.StatusConflict || got["type"] != "urn:kait:problem:conflict" {
+		t.Errorf("POST with a used external_id = %d %v, want 409 conflict", code, got)
+	}
+	code, got = a.do(http.MethodPatch, "/v1/consumers/"+bob["id"].(string), map[string]any{"external_id": "cust-1"})
+	if code != http.StatusConflict || got["type"] != "urn:kait:problem:conflict" {
+		t.Errorf("PATCH to a used external_id = %d %v, want 409 conflict", code, got)
+	}
+	// Another tenant may use the same external_id.
+	if code, got := a.otherTenant().do(http.MethodPost, "/v1/consumers", map[string]any{"name": "Ann", "external_id": "cust-1"}); code != http.StatusCreated {
+		t.Errorf("other tenant POST with cust-1 = %d %v, want 201", code, got)
+	}
+}

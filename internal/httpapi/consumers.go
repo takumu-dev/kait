@@ -55,7 +55,7 @@ func createConsumer(pool *pgxpool.Pool) http.HandlerFunc {
 		}
 		c, err := endpoint.CreateConsumer(r.Context(), pool, tenantOf(r), endpoint.NewConsumer(in))
 		if err != nil {
-			writeProblem(w, http.StatusServiceUnavailable, "unavailable", "")
+			writeError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusCreated, toConsumerJSON(c))

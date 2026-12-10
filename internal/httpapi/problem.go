@@ -54,7 +54,12 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 
 // writeError answers with the problem that matches a domain error.
 func writeError(w http.ResponseWriter, err error) {
+	var verr *endpoint.ValidationError
 	switch {
+	case errors.As(err, &verr):
+		writeProblem(w, http.StatusUnprocessableEntity, "validation", verr.Error())
+	case errors.Is(err, endpoint.ErrConflict):
+		writeProblem(w, http.StatusConflict, "conflict", err.Error())
 	case errors.Is(err, endpoint.ErrNotFound):
 		writeProblem(w, http.StatusNotFound, "not-found", "")
 	default:

@@ -10,6 +10,7 @@ import (
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/takumu-dev/kait/internal/endpoint/store"
 	"github.com/takumu-dev/kait/internal/platform/id"
@@ -17,6 +18,57 @@ import (
 
 // ErrNotFound is the error for a consumer or endpoint that the tenant does not have.
 var ErrNotFound = errors.New("not found")
+
+// ErrConflict is the error for a change that would break a uniqueness rule, such
+// as a second consumer with the same external ID.
+var ErrConflict = errors.New("conflict")
+
+// isUniqueViolation reports whether err is Postgres's unique_violation.
+func isUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+}
+
+// A ValidationError says which field of a request is wrong and why.
+type ValidationError struct {
+	Field  string
+	Reason string
+}
+
+func (e *ValidationError) Error() string { return e.Field + ": " + e.Reason }
+
+// validate checks a consumer's fields.
+func (c NewConsumer) validate() error {
+	if c.Name == "" {
+		return &ValidationError{Field: "name", Reason: "is required"}
+	}
+	if c.ExternalID != nil {
+		return checkExternalID(*c.ExternalID)
+	}
+	return nil
+}
+
+// checkExternalID applies the rules for a tenant's own consumer ID: 1 to 128
+// characters from [A-Za-z0-9._:-].
+func checkExternalID(s string) error {
+	if len(s) < 1 || len(s) > 128 {
+		return &ValidationError{Field: "external_id", Reason: "must be 1 to 128 characters"}
+	}
+	// A path names a consumer by ID first, so an external ID must never read as one.
+	if _, err := id.Parse(id.Consumer, s); err == nil {
+		return &ValidationError{Field: "external_id", Reason: "must not have the form of a consumer ID"}
+	}
+	for _, r := range s {
+		if !isExternalIDChar(r) {
+			return &ValidationError{Field: "external_id", Reason: "may only hold letters, digits, '.', '_', ':' and '-'"}
+		}
+	}
+	return nil
+}
+
+func isExternalIDChar(r rune) bool {
+	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == ':' || r == '-'
+}
 
 // A Consumer is one customer of a tenant. It receives webhooks.
 type Consumer struct {
@@ -60,7 +112,13 @@ type NewConsumer struct {
 
 // CreateConsumer creates a consumer for the tenant.
 func CreateConsumer(ctx context.Context, db store.DBTX, tenant uuid.UUID, c NewConsumer) (Consumer, error) {
+	if err := c.validate(); err != nil {
+		return Consumer{}, err
+	}
 	row, err := store.New(db).CreateConsumer(ctx, store.CreateConsumerParams{TenantID: tenant, ExternalID: c.ExternalID, Name: c.Name})
+	if isUniqueViolation(err) {
+		return Consumer{}, fmt.Errorf("%w: external_id is already in use", ErrConflict)
+	}
 	if err != nil {
 		return Consumer{}, fmt.Errorf("create consumer: %w", err)
 	}
@@ -108,9 +166,15 @@ func UpdateConsumer(ctx context.Context, db store.DBTX, tenant uuid.UUID, ref st
 	if ch.Name != nil {
 		c.Name = *ch.Name
 	}
+	if err := (NewConsumer{ExternalID: c.ExternalID, Name: c.Name}).validate(); err != nil {
+		return Consumer{}, err
+	}
 	row, err := store.New(db).UpdateConsumer(ctx, store.UpdateConsumerParams{TenantID: tenant, ID: c.ID, ExternalID: c.ExternalID, Name: c.Name})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Consumer{}, ErrNotFound
+	}
+	if isUniqueViolation(err) {
+		return Consumer{}, fmt.Errorf("%w: external_id is already in use", ErrConflict)
 	}
 	if err != nil {
 		return Consumer{}, fmt.Errorf("update consumer: %w", err)
