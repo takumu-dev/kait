@@ -96,6 +96,8 @@ func TestInvalidConsumersGet422(t *testing.T) {
 	a := newTenant(t)
 	for _, body := range []map[string]any{
 		{"name": ""},
+		{"name": "   "},
+		{"name": "Ann", "external_id": "CON_01JE7JWYHVFH6RWQV0E619795N"},
 		{"name": "Ann", "external_id": "con_01je7jwyhvfh6rwqv0e619795n"},
 		{"name": "Ann", "external_id": ""},
 		{"name": "Ann", "external_id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},

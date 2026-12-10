@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"net/http"
 
@@ -40,20 +41,26 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // maxBody is the largest request body Kait reads.
 const maxBody = 256 << 10
 
-// decode reads the JSON request body into v. On a bad body it answers with a
-// problem and returns false.
+// decode reads the JSON request body into v: exactly one JSON value, with member
+// names matched exactly, no duplicate or unknown members, and valid UTF-8. On a bad
+// body it answers with a problem and returns false.
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		writeProblem(w, http.StatusBadRequest, "bad-request", "the body is not valid JSON for this request: "+err.Error())
+	err := jsonv2.UnmarshalRead(http.MaxBytesReader(w, r.Body, maxBody), v, jsonv2.RejectUnknownMembers(true))
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge):
+		writeProblem(w, http.StatusRequestEntityTooLarge, "payload-too-large", "the body is larger than 256 KiB")
+		return false
+	case err != nil:
+		writeProblem(w, http.StatusBadRequest, "bad-request", "the body is not one valid JSON object with the documented members")
 		return false
 	}
 	return true
 }
 
-// writeError answers with the problem that matches a domain error.
-func writeError(w http.ResponseWriter, err error) {
+// writeError answers with the problem that matches a domain error. Any other error
+// is a fault of Kait or Postgres: it is logged and answered with 503.
+func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var verr *endpoint.ValidationError
 	switch {
 	case errors.As(err, &verr):
@@ -63,6 +70,7 @@ func writeError(w http.ResponseWriter, err error) {
 	case errors.Is(err, endpoint.ErrNotFound):
 		writeProblem(w, http.StatusNotFound, "not-found", "")
 	default:
+		logOf(r).Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 		writeProblem(w, http.StatusServiceUnavailable, "unavailable", "")
 	}
 }

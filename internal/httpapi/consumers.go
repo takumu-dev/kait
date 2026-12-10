@@ -18,7 +18,7 @@ type consumerJSON struct {
 }
 
 func toConsumerJSON(c endpoint.Consumer) consumerJSON {
-	return consumerJSON{ID: id.Format(id.Consumer, c.ID), ExternalID: c.ExternalID, Name: c.Name, CreatedAt: c.CreatedAt}
+	return consumerJSON{ID: id.Format(id.Consumer, c.ID), ExternalID: c.ExternalID, Name: c.Name, CreatedAt: c.CreatedAt.UTC()}
 }
 
 // list is the body of every list response.
@@ -35,7 +35,7 @@ func listConsumers(pool *pgxpool.Pool) http.HandlerFunc {
 		}
 		consumers, more, err := endpoint.ListConsumers(r.Context(), pool, tenantOf(r), page)
 		if err != nil {
-			writeError(w, err)
+			writeError(w, r, err)
 			return
 		}
 		out := make([]consumerJSON, len(consumers))
@@ -59,7 +59,7 @@ func createConsumer(pool *pgxpool.Pool) http.HandlerFunc {
 		}
 		c, err := endpoint.CreateConsumer(r.Context(), pool, tenantOf(r), endpoint.NewConsumer(in))
 		if err != nil {
-			writeError(w, err)
+			writeError(w, r, err)
 			return
 		}
 		writeJSON(w, http.StatusCreated, toConsumerJSON(c))
@@ -70,7 +70,7 @@ func getConsumer(pool *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c, err := endpoint.ConsumerByRef(r.Context(), pool, tenantOf(r), r.PathValue("consumer"))
 		if err != nil {
-			writeError(w, err)
+			writeError(w, r, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, toConsumerJSON(c))
@@ -98,7 +98,7 @@ func updateConsumer(pool *pgxpool.Pool) http.HandlerFunc {
 		}
 		c, err := endpoint.UpdateConsumer(r.Context(), pool, tenantOf(r), r.PathValue("consumer"), ch)
 		if err != nil {
-			writeError(w, err)
+			writeError(w, r, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, toConsumerJSON(c))
@@ -108,7 +108,7 @@ func updateConsumer(pool *pgxpool.Pool) http.HandlerFunc {
 func deleteConsumer(pool *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := endpoint.DeleteConsumer(r.Context(), pool, tenantOf(r), r.PathValue("consumer")); err != nil {
-			writeError(w, err)
+			writeError(w, r, err)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

@@ -3,7 +3,7 @@
   "info": {
     "title": "Kait API",
     "version": "0.1.0",
-    "description": "Manage consumers and their endpoints, publish messages, and read the delivery log. Every request needs an API key as a bearer token.",
+    "description": "Manage consumers and their endpoints, publish messages, and read the delivery log. Every request needs an API key as a bearer token. Unknown /v1 routes answer 404 and unsupported methods 405, both as problem details.",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -111,6 +111,9 @@
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -187,6 +190,9 @@
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       },
@@ -274,7 +280,7 @@
         "minLength": 1,
         "maxLength": 128,
         "pattern": "^[A-Za-z0-9._:-]+$",
-        "description": "The tenant's own ID for the consumer, unique per tenant. It must not have the form of a consumer ID."
+        "description": "The tenant's own ID for the consumer, unique per tenant. It must not have the form of a consumer ID (in any letter case) and must not be only dots."
       },
       "ConsumerInput": {
         "type": "object",
@@ -285,7 +291,8 @@
         "properties": {
           "name": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Not blank; valid UTF-8 without NUL characters."
           },
           "external_id": {
             "oneOf": [
@@ -335,7 +342,9 @@
               "urn:kait:problem:bad-request",
               "urn:kait:problem:unauthorized",
               "urn:kait:problem:not-found",
+              "urn:kait:problem:method-not-allowed",
               "urn:kait:problem:conflict",
+              "urn:kait:problem:payload-too-large",
               "urn:kait:problem:validation",
               "urn:kait:problem:starting",
               "urn:kait:problem:unavailable"
@@ -355,7 +364,7 @@
     },
     "responses": {
       "BadRequest": {
-        "description": "The body is not valid JSON for this request (bad-request)",
+        "description": "The body is not one valid JSON object with the documented members (bad-request): member names match exactly, duplicate or unknown members are refused",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -366,6 +375,14 @@
       },
       "Unauthorized": {
         "description": "No valid API key (unauthorized)",
+        "headers": {
+          "WWW-Authenticate": {
+            "schema": {
+              "type": "string",
+              "const": "Bearer"
+            }
+          }
+        },
         "content": {
           "application/problem+json": {
             "schema": {
@@ -406,6 +423,16 @@
       },
       "Unavailable": {
         "description": "Kait is starting (starting) or cannot reach Postgres (unavailable)",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "PayloadTooLarge": {
+        "description": "The body is larger than 256 KiB (payload-too-large)",
         "content": {
           "application/problem+json": {
             "schema": {

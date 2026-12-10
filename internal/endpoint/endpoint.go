@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"uuid"
 
@@ -20,8 +22,8 @@ import (
 var ErrNotFound = errors.New("not found")
 
 // ErrConflict is the error for a change that would break a uniqueness rule, such
-// as a second consumer with the same external ID.
-var ErrConflict = errors.New("conflict")
+// as a second consumer with the same external ID. Its text is the reason.
+var ErrConflict = errors.New("external_id is already in use")
 
 // isUniqueViolation reports whether err is Postgres's unique_violation.
 func isUniqueViolation(err error) bool {
@@ -39,8 +41,11 @@ func (e *ValidationError) Error() string { return e.Field + ": " + e.Reason }
 
 // validate checks a consumer's fields.
 func (c NewConsumer) validate() error {
-	if c.Name == "" {
+	if strings.TrimSpace(c.Name) == "" {
 		return &ValidationError{Field: "name", Reason: "is required"}
+	}
+	if !utf8.ValidString(c.Name) || strings.ContainsRune(c.Name, 0) {
+		return &ValidationError{Field: "name", Reason: "must be valid UTF-8 without NUL characters"}
 	}
 	if c.ExternalID != nil {
 		return checkExternalID(*c.ExternalID)
@@ -54,9 +59,14 @@ func checkExternalID(s string) error {
 	if len(s) < 1 || len(s) > 128 {
 		return &ValidationError{Field: "external_id", Reason: "must be 1 to 128 characters"}
 	}
-	// A path names a consumer by ID first, so an external ID must never read as one.
-	if _, err := id.Parse(id.Consumer, s); err == nil {
+	// A path names a consumer by ID first, so an external ID must never read as
+	// one, in any letter case.
+	if _, err := id.Parse(id.Consumer, strings.ToLower(s)); err == nil {
 		return &ValidationError{Field: "external_id", Reason: "must not have the form of a consumer ID"}
+	}
+	// "." and ".." are path segments that HTTP clients and servers rewrite.
+	if strings.Trim(s, ".") == "" {
+		return &ValidationError{Field: "external_id", Reason: "must not be only dots"}
 	}
 	for _, r := range s {
 		if !isExternalIDChar(r) {
@@ -117,7 +127,7 @@ func CreateConsumer(ctx context.Context, db store.DBTX, tenant uuid.UUID, c NewC
 	}
 	row, err := store.New(db).CreateConsumer(ctx, store.CreateConsumerParams{TenantID: tenant, ExternalID: c.ExternalID, Name: c.Name})
 	if isUniqueViolation(err) {
-		return Consumer{}, fmt.Errorf("%w: external_id is already in use", ErrConflict)
+		return Consumer{}, ErrConflict
 	}
 	if err != nil {
 		return Consumer{}, fmt.Errorf("create consumer: %w", err)
@@ -133,6 +143,8 @@ func ConsumerByRef(ctx context.Context, db store.DBTX, tenant uuid.UUID, ref str
 	var err error
 	if u, perr := id.Parse(id.Consumer, ref); perr == nil {
 		row, err = q.ConsumerByID(ctx, store.ConsumerByIDParams{TenantID: tenant, ID: u})
+	} else if checkExternalID(ref) != nil {
+		return Consumer{}, ErrNotFound // no consumer can have this external ID
 	} else {
 		var r store.ConsumerByExternalIDRow
 		r, err = q.ConsumerByExternalID(ctx, store.ConsumerByExternalIDParams{TenantID: tenant, ExternalID: &ref})
@@ -174,7 +186,7 @@ func UpdateConsumer(ctx context.Context, db store.DBTX, tenant uuid.UUID, ref st
 		return Consumer{}, ErrNotFound
 	}
 	if isUniqueViolation(err) {
-		return Consumer{}, fmt.Errorf("%w: external_id is already in use", ErrConflict)
+		return Consumer{}, ErrConflict
 	}
 	if err != nil {
 		return Consumer{}, fmt.Errorf("update consumer: %w", err)

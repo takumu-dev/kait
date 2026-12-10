@@ -91,7 +91,7 @@ func serve(ctx context.Context, getenv func(string) string, logw io.Writer) erro
 	// Serve while migrating: /healthz answers at once, and /readyz gives 503 until the
 	// migrations are done.
 	srv := &http.Server{
-		Handler:           httpapi.NewHandler(pool, migrated.Load),
+		Handler:           httpapi.NewHandler(pool, migrated.Load, log),
 		ReadHeaderTimeout: 10 * time.Second,
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelError), // net/http's own errors, as JSON
 	}

@@ -3,7 +3,9 @@ package httpapi
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -16,8 +18,8 @@ const readyTimeout = 2 * time.Second
 
 // NewHandler returns the root HTTP handler.
 // started reports whether start-up migrations have finished; /v1 routes answer
-// 503 until it does.
-func NewHandler(pool *pgxpool.Pool, started func() bool) http.Handler {
+// 503 until it does. log receives the requests that fail on Kait's side.
+func NewHandler(pool *pgxpool.Pool, started func() bool, log *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -42,10 +44,38 @@ func NewHandler(pool *pgxpool.Pool, started func() bool) http.Handler {
 		}
 		w.WriteHeader(http.StatusOK)
 	})
+	paths := map[string][]string{} // path -> allowed methods
 	for _, rt := range routes(pool) {
 		mux.Handle(rt.pattern, gate(started, authenticate(pool, rt.handler)))
+		method, path, _ := strings.Cut(rt.pattern, " ")
+		paths[path] = append(paths[path], method)
 	}
-	return mux
+	// A pattern with a method wins over the same path without one, so these catch
+	// only the methods that the path does not serve.
+	for path, methods := range paths {
+		allow := strings.Join(methods, ", ")
+		mux.HandleFunc(path, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Allow", allow)
+			writeProblem(w, http.StatusMethodNotAllowed, "method-not-allowed", "this path allows "+allow)
+		})
+	}
+	mux.HandleFunc("/v1/", func(w http.ResponseWriter, _ *http.Request) {
+		writeProblem(w, http.StatusNotFound, "not-found", "no such route")
+	})
+	return withLogger(log, mux)
+}
+
+type logKey struct{}
+
+// withLogger puts log in each request's context for writeError.
+func withLogger(log *slog.Logger, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), logKey{}, log)))
+	})
+}
+
+func logOf(r *http.Request) *slog.Logger {
+	return r.Context().Value(logKey{}).(*slog.Logger)
 }
 
 // A route is one /v1 API route: a ServeMux pattern and its handler.
