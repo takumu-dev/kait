@@ -138,3 +138,45 @@ func TestADuplicateExternalIDGets409(t *testing.T) {
 		t.Errorf("other tenant POST with cust-1 = %d %v, want 201", code, got)
 	}
 }
+
+func TestListConsumersAPageAtATime(t *testing.T) {
+	a := newTenant(t)
+	var ids []string
+	for _, n := range []string{"first", "second", "third"} {
+		_, c := a.do(http.MethodPost, "/v1/consumers", map[string]any{"name": n})
+		ids = append(ids, c["id"].(string))
+	}
+
+	code, page1 := a.do(http.MethodGet, "/v1/consumers?limit=2", nil)
+	got := listIDs(page1)
+	if code != http.StatusOK || len(got) != 2 || got[0] != ids[2] || got[1] != ids[1] || page1["next"] != ids[1] {
+		t.Fatalf("page 1 = %d %v, want [third second] with next = second", code, page1)
+	}
+	_, page2 := a.do(http.MethodGet, "/v1/consumers?limit=2&after="+ids[1], nil)
+	if got := listIDs(page2); len(got) != 1 || got[0] != ids[0] || page2["next"] != nil {
+		t.Fatalf("page 2 = %v, want [first] with next = null", page2)
+	}
+}
+
+// listIDs returns the ids in a list response's data, in order.
+func listIDs(body map[string]any) []string {
+	var ids []string
+	data, _ := body["data"].([]any)
+	for _, d := range data {
+		ids = append(ids, d.(map[string]any)["id"].(string))
+	}
+	return ids
+}
+
+func TestABadPageGets422(t *testing.T) {
+	a := newTenant(t)
+	for _, q := range []string{"limit=0", "limit=101", "limit=x", "after=ep_01je7jwyhvfh6rwqv0e619795n"} {
+		code, got := a.do(http.MethodGet, "/v1/consumers?"+q, nil)
+		if code != http.StatusUnprocessableEntity || got["type"] != "urn:kait:problem:validation" {
+			t.Errorf("GET /v1/consumers?%s = %d %v, want 422 validation", q, code, got)
+		}
+	}
+	if code, _ := a.do(http.MethodGet, "/v1/consumers?limit=100", nil); code != http.StatusOK {
+		t.Errorf("limit=100 = %d, want 200", code)
+	}
+}

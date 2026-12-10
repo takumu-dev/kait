@@ -29,16 +29,20 @@ type list[T any] struct {
 
 func listConsumers(pool *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		consumers, _, err := endpoint.ListConsumers(r.Context(), pool, tenantOf(r), endpoint.Page{Limit: 50})
-		if err != nil {
-			writeProblem(w, http.StatusServiceUnavailable, "unavailable", "")
+		page, ok := readPage(w, r, id.Consumer)
+		if !ok {
 			return
 		}
-		out := list[consumerJSON]{Data: make([]consumerJSON, len(consumers))}
-		for i, c := range consumers {
-			out.Data[i] = toConsumerJSON(c)
+		consumers, more, err := endpoint.ListConsumers(r.Context(), pool, tenantOf(r), page)
+		if err != nil {
+			writeError(w, err)
+			return
 		}
-		writeJSON(w, http.StatusOK, out)
+		out := make([]consumerJSON, len(consumers))
+		for i, c := range consumers {
+			out[i] = toConsumerJSON(c)
+		}
+		writeList(w, out, more, func(c consumerJSON) string { return c.ID })
 	}
 }
 
