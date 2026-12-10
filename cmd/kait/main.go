@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -85,10 +86,12 @@ func serve(ctx context.Context, getenv func(string) string, logw io.Writer) erro
 		return fmt.Errorf("open database: %w", err)
 	}
 
+	var migrated atomic.Bool
+
 	// Serve while migrating: /healthz answers at once, and /readyz gives 503 until the
 	// migrations are done.
 	srv := &http.Server{
-		Handler:           httpapi.NewHandler(pool),
+		Handler:           httpapi.NewHandler(pool, migrated.Load),
 		ReadHeaderTimeout: 10 * time.Second,
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelError), // net/http's own errors, as JSON
 	}
@@ -127,6 +130,7 @@ func serve(ctx context.Context, getenv func(string) string, logw io.Writer) erro
 		return nil
 	}
 
+	migrated.Store(true)
 	log.Info("migrated", "version", version)
 
 	select {

@@ -15,7 +15,9 @@ import (
 const readyTimeout = 2 * time.Second
 
 // NewHandler returns the root HTTP handler.
-func NewHandler(pool *pgxpool.Pool) http.Handler {
+// started reports whether start-up migrations have finished; /v1 routes answer
+// 503 until it does.
+func NewHandler(pool *pgxpool.Pool, started func() bool) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -34,10 +36,37 @@ func NewHandler(pool *pgxpool.Pool) http.Handler {
 		}
 		w.WriteHeader(http.StatusOK)
 	})
-	mux.Handle("GET /v1/consumers", authenticate(pool, listConsumers(pool)))
-	mux.Handle("POST /v1/consumers", authenticate(pool, createConsumer(pool)))
-	mux.Handle("GET /v1/consumers/{consumer}", authenticate(pool, getConsumer(pool)))
-	mux.Handle("PATCH /v1/consumers/{consumer}", authenticate(pool, updateConsumer(pool)))
-	mux.Handle("DELETE /v1/consumers/{consumer}", authenticate(pool, deleteConsumer(pool)))
+	for _, rt := range routes(pool) {
+		mux.Handle(rt.pattern, gate(started, authenticate(pool, rt.handler)))
+	}
 	return mux
+}
+
+// A route is one /v1 API route: a ServeMux pattern and its handler.
+type route struct {
+	pattern string
+	handler http.Handler
+}
+
+// routes returns every /v1 route. api/openapi.json must describe the same set.
+func routes(pool *pgxpool.Pool) []route {
+	return []route{
+		{"GET /v1/consumers", listConsumers(pool)},
+		{"POST /v1/consumers", createConsumer(pool)},
+		{"GET /v1/consumers/{consumer}", getConsumer(pool)},
+		{"PATCH /v1/consumers/{consumer}", updateConsumer(pool)},
+		{"DELETE /v1/consumers/{consumer}", deleteConsumer(pool)},
+	}
+}
+
+// gate answers 503 until started reports true, so no request meets a table that
+// start-up migrations have not made yet.
+func gate(started func() bool, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !started() {
+			writeProblem(w, http.StatusServiceUnavailable, "starting", "Kait is applying migrations; try again soon")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }

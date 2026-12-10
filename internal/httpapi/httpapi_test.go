@@ -15,6 +15,8 @@ import (
 
 func TestMain(m *testing.M) { os.Exit(pgtest.Main(m)) }
 
+func always() bool { return true }
+
 // downPool returns a pool for a Postgres server that does not answer.
 func downPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
@@ -34,7 +36,7 @@ func get(t *testing.T, h http.Handler, path string) int {
 }
 
 func TestHealthzAnswersWhilePostgresIsDown(t *testing.T) {
-	if code := get(t, httpapi.NewHandler(downPool(t)), "/healthz"); code != http.StatusOK {
+	if code := get(t, httpapi.NewHandler(downPool(t), always), "/healthz"); code != http.StatusOK {
 		t.Fatalf("GET /healthz = %d, want 200", code)
 	}
 }
@@ -44,19 +46,19 @@ func TestReadyzAnswersWhenTheSchemaIsCurrent(t *testing.T) {
 	if _, err := migrate.Up(t.Context(), pool); err != nil {
 		t.Fatalf("Up() error = %v", err)
 	}
-	if code := get(t, httpapi.NewHandler(pool), "/readyz"); code != http.StatusOK {
+	if code := get(t, httpapi.NewHandler(pool, always), "/readyz"); code != http.StatusOK {
 		t.Fatalf("GET /readyz = %d, want 200", code)
 	}
 }
 
 func TestReadyzFailsWhilePostgresIsDown(t *testing.T) {
-	if code := get(t, httpapi.NewHandler(downPool(t)), "/readyz"); code != http.StatusServiceUnavailable {
+	if code := get(t, httpapi.NewHandler(downPool(t), always), "/readyz"); code != http.StatusServiceUnavailable {
 		t.Fatalf("GET /readyz = %d, want 503", code)
 	}
 }
 
 func TestReadyzFailsWhileMigrationsArePending(t *testing.T) {
-	if code := get(t, httpapi.NewHandler(pgtest.NewPool(t)), "/readyz"); code != http.StatusServiceUnavailable {
+	if code := get(t, httpapi.NewHandler(pgtest.NewPool(t), always), "/readyz"); code != http.StatusServiceUnavailable {
 		t.Fatalf("GET /readyz = %d, want 503", code)
 	}
 }

@@ -1,9 +1,13 @@
 package main
 
 import (
+	"context"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/takumu-dev/kait/internal/platform/pgtest"
 )
 
 func TestCreateAConsumerAndFindItInTheList(t *testing.T) {
@@ -178,5 +182,21 @@ func TestABadPageGets422(t *testing.T) {
 	}
 	if code, _ := a.do(http.MethodGet, "/v1/consumers?limit=100", nil); code != http.StatusOK {
 		t.Errorf("limit=100 = %d, want 200", code)
+	}
+}
+
+func TestTheAPIAnswers503UntilMigrationsFinish(t *testing.T) {
+	dbURL := pgtest.NewDatabaseURL(t)
+	holdMigrationLock(t, dbURL)
+	addr := freeAddr(t)
+	vars := map[string]string{"KAIT_DATABASE_URL": dbURL, "KAIT_HTTP_ADDR": addr}
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	go func() { _ = run(ctx, func(k string) string { return vars[k] }, io.Discard) }()
+	waitFor(t, "run() to open its port", func() bool { return accepts(t, addr) })
+
+	code, got := api{t: t, addr: addr, key: "kait_any"}.do(http.MethodGet, "/v1/consumers", nil)
+	if code != http.StatusServiceUnavailable || got["type"] != "urn:kait:problem:starting" {
+		t.Fatalf("GET /v1/consumers while migrating = %d %v, want 503 starting", code, got)
 	}
 }
