@@ -92,6 +92,10 @@ func TestUnknownRoutesAndMethodsGetProblemDetails(t *testing.T) {
 		{http.MethodGet, "/v1/consumers/./x", http.StatusNotFound, "not-found"},
 		{http.MethodGet, "/v1/consumers/x/../y", http.StatusNotFound, "not-found"},
 		{http.MethodGet, "/v1", http.StatusNotFound, "not-found"},
+		{http.MethodGet, "//v1/consumers", http.StatusNotFound, "not-found"},
+		{http.MethodGet, "/x/../v1/consumers", http.StatusNotFound, "not-found"},
+		{http.MethodGet, "/v1%2Fconsumers", http.StatusNotFound, "not-found"},
+		{http.MethodGet, "/v1/.", http.StatusNotFound, "not-found"},
 	} {
 		code, hdr, got := a.raw(c.method, c.path, map[string]string{"Authorization": "Bearer " + a.key}, nil)
 		if code != c.status || got["type"] != "urn:kait:problem:"+c.problem || hdr.Get("Content-Type") != "application/problem+json" {

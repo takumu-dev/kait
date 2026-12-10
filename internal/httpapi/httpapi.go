@@ -73,12 +73,15 @@ func NewHandler(pool *pgxpool.Pool, started func() bool, log *slog.Logger) http.
 	return withLogger(log, cleanPathsOnly(mux, notFound))
 }
 
-// cleanPathsOnly answers 404 for a /v1 path that ServeMux would clean and redirect
-// (//, /./ or /../ in it), so every /v1 answer stays a problem details body.
+// cleanPathsOnly answers 404 for a path that leads to /v1 but that ServeMux would
+// clean and redirect (//, /./ or /../ in it) or match in its escaped form (an
+// escaped slash), so every /v1 answer stays a problem details body.
 func cleanPathsOnly(next http.Handler, notFound http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
-		if strings.HasPrefix(p, "/v1") && path.Clean(p) != strings.TrimSuffix(p, "/") {
+		clean := path.Clean(p)
+		underV1 := clean == "/v1" || strings.HasPrefix(clean, "/v1/")
+		if underV1 && (clean != strings.TrimSuffix(p, "/") || r.URL.RawPath != "") {
 			notFound(w, r)
 			return
 		}
