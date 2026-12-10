@@ -21,7 +21,7 @@ func TestUpBringsAnEmptyDatabaseToTheLatestVersion(t *testing.T) {
 		t.Fatal("HasPending() before Up = false, want true")
 	}
 
-	if err := migrate.Up(t.Context(), pool); err != nil {
+	if _, err := migrate.Up(t.Context(), pool); err != nil {
 		t.Fatalf("Up() error = %v", err)
 	}
 	pending, err = migrate.HasPending(t.Context(), pool)
@@ -35,14 +35,14 @@ func TestUpBringsAnEmptyDatabaseToTheLatestVersion(t *testing.T) {
 
 func TestUpTwiceChangesNothing(t *testing.T) {
 	pool := pgtest.NewPool(t)
-	if err := migrate.Up(t.Context(), pool); err != nil {
+	if _, err := migrate.Up(t.Context(), pool); err != nil {
 		t.Fatalf("first Up() error = %v", err)
 	}
 	if _, err := pool.Exec(t.Context(), "INSERT INTO tenants (name) VALUES ('acme')"); err != nil {
 		t.Fatalf("insert tenant: %v", err)
 	}
 
-	if err := migrate.Up(t.Context(), pool); err != nil {
+	if _, err := migrate.Up(t.Context(), pool); err != nil {
 		t.Fatalf("second Up() error = %v", err)
 	}
 
@@ -52,5 +52,47 @@ func TestUpTwiceChangesNothing(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("tenants after second Up = %d, want 1", n)
+	}
+}
+
+func TestHasPendingWritesNothing(t *testing.T) {
+	pool := pgtest.NewPool(t)
+
+	if pending, err := migrate.HasPending(t.Context(), pool); err != nil || !pending {
+		t.Fatalf("HasPending() on an empty database = %v, %v; want true, nil", pending, err)
+	}
+
+	var table *string
+	if err := pool.QueryRow(t.Context(), "SELECT to_regclass('goose_db_version')::text").Scan(&table); err != nil {
+		t.Fatalf("look for the version table: %v", err)
+	}
+	if table != nil {
+		t.Fatalf("HasPending() created %s; a readiness check must not write", *table)
+	}
+}
+
+func TestHasPendingLooksInTheSchemaThatMigrationsUse(t *testing.T) {
+	url := pgtest.NewDatabaseURL(t)
+	pool := pgtest.NewPoolFor(t, url)
+	if _, err := migrate.Up(t.Context(), pool); err != nil {
+		t.Fatalf("Up() into public: %v", err)
+	}
+	if _, err := pool.Exec(t.Context(), "CREATE SCHEMA app2"); err != nil {
+		t.Fatalf("create schema: %v", err)
+	}
+
+	// With app2 first on the search path, migrations go to app2, which has none yet.
+	app2 := pgtest.NewPoolFor(t, url+"&search_path=app2,public")
+	pending, err := migrate.HasPending(t.Context(), app2)
+	if err != nil || !pending {
+		t.Fatalf("HasPending() with search_path=app2,public = %v, %v; want true, nil", pending, err)
+	}
+}
+
+func TestHasPendingWhenNoSchemaOnTheSearchPathExists(t *testing.T) {
+	pool := pgtest.NewPoolFor(t, pgtest.NewDatabaseURL(t)+"&search_path=nosuch")
+	pending, err := migrate.HasPending(t.Context(), pool)
+	if err != nil || !pending {
+		t.Fatalf("HasPending() with search_path=nosuch = %v, %v; want true, nil", pending, err)
 	}
 }

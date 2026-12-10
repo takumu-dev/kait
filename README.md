@@ -23,6 +23,26 @@ set -a; . ./.env; set +a
 example `postgres://kait:kait@127.0.0.1:5432/kait?sslmode=disable`. Write `@` in a password as
 `%40`.
 
+## Configuration
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `KAIT_DATABASE_URL` | (required) | Postgres URL that names the user, host, port and database |
+| `KAIT_HTTP_ADDR` | `:8080` | Address the HTTP server listens on |
+| `KAIT_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+| `KAIT_SHUTDOWN_TIMEOUT` | `15s` | Time that a stop may take to finish requests and close connections |
+
+Query parameters in `KAIT_DATABASE_URL`, such as `sslmode`, `search_path`, `role` or `options`,
+apply to the database session. Kait only checks that they do not change the user, host, port or
+database.
+
+Keep `KAIT_SHUTDOWN_TIMEOUT` above 2s. `GET /readyz` waits up to 2s for Postgres, so a shorter
+timeout can end a stop with an error while a readiness check is still running.
+
+The first SIGTERM or SIGINT starts a graceful stop. A second one ends the process at once,
+unless the signal was ignored when Kait started (as SIGINT is for a background job of a
+non-interactive shell); then only SIGTERM can end it early.
+
 ## Test
 
 ```sh

@@ -20,7 +20,7 @@ func TestUpIsSafeWhenInstancesStartTogether(t *testing.T) {
 		"00002_b.sql": {Data: []byte("-- +goose Up\nSELECT pg_sleep(0.3);\nCREATE TABLE b (id int);\n")},
 	}
 	pool := pgtest.NewPool(t)
-	if err := up(t.Context(), pool, first); err != nil {
+	if _, err := up(t.Context(), pool, first); err != nil {
 		t.Fatalf("up() to version 1: %v", err)
 	}
 
@@ -37,7 +37,7 @@ func TestUpIsSafeWhenInstancesStartTogether(t *testing.T) {
 				return
 			}
 			defer p.Close()
-			errs[i] = up(t.Context(), p, second)
+			_, errs[i] = up(t.Context(), p, second)
 		})
 	}
 	wg.Wait()

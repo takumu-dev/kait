@@ -205,28 +205,56 @@ func TestRunLogsStartAndStopAsJSON(t *testing.T) {
 		t.Fatalf("run() error = %v", err)
 	}
 
-	var listening, stopped bool
-	for line := range strings.Lines(logs.String()) {
-		var entry struct {
-			Msg  string `json:"msg"`
-			Addr string `json:"addr"`
+	got := logs.String()
+	for _, want := range []struct {
+		what  string
+		match func(logEntry) bool
+	}{
+		{"the address", func(e logEntry) bool { return e.Msg == "listening" && e.Addr == addr }},
+		{"the migrated schema version", func(e logEntry) bool { return e.Msg == "migrated" && e.Version == 1 }},
+		{"the stop", func(e logEntry) bool { return e.Msg == "stopped" }},
+	} {
+		if !hasLogLine(t, got, want.match) {
+			t.Errorf("logs do not show %s:\n%s", want.what, got)
 		}
-		if err := json.Unmarshal([]byte(line), &entry); err != nil {
-			t.Fatalf("log line is not JSON: %q", line)
-		}
-		listening = listening || entry.Addr == addr
-		stopped = stopped || entry.Msg == "stopped"
-	}
-	if !listening || !stopped {
-		t.Fatalf("logs have addr %q: %v, have a stop line: %v; logs:\n%s", addr, listening, stopped, logs.String())
 	}
 }
 
 func TestRunRejectsABadConfig(t *testing.T) {
-	err := run(t.Context(), func(string) string { return "" }, io.Discard)
+	var logs syncBuffer
+	err := run(t.Context(), func(string) string { return "" }, &logs)
 	if err == nil || !strings.Contains(err.Error(), "KAIT_DATABASE_URL") {
 		t.Fatalf("run() error = %v, want an error that names KAIT_DATABASE_URL", err)
 	}
+	if !hasLogLine(t, logs.String(), func(e logEntry) bool {
+		return e.Level == "ERROR" && strings.Contains(e.Err, "KAIT_DATABASE_URL")
+	}) {
+		t.Fatalf("logs have no JSON error line that names KAIT_DATABASE_URL:\n%s", logs.String())
+	}
+}
+
+// logEntry holds the fields of one JSON log line that the tests read.
+type logEntry struct {
+	Level   string `json:"level"`
+	Msg     string `json:"msg"`
+	Err     string `json:"err"`
+	Addr    string `json:"addr"`
+	Version int64  `json:"version"`
+}
+
+// hasLogLine reports whether some line of logs matches. It fails the test on a
+// line that is not JSON.
+func hasLogLine(t *testing.T, logs string, match func(logEntry) bool) bool {
+	t.Helper()
+	found := false
+	for line := range strings.Lines(logs) {
+		var e logEntry
+		if err := json.Unmarshal([]byte(line), &e); err != nil {
+			t.Fatalf("log line is not JSON: %q", line)
+		}
+		found = found || match(e)
+	}
+	return found
 }
 
 // syncBuffer is a bytes.Buffer that is safe for one writer and one reader.

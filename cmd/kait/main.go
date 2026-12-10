@@ -24,14 +24,28 @@ import (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	go func() {
+		<-ctx.Done()
+		stop() // restore the default handling, so a second signal ends the process at once
+	}()
 	if err := run(ctx, os.Getenv, os.Stderr); err != nil {
-		fmt.Fprintln(os.Stderr, "kait:", err)
-		os.Exit(1)
+		os.Exit(1) // run has logged the error
 	}
 }
 
-// run starts the service and blocks until ctx ends, then shuts down.
+// run starts the service and blocks until ctx ends, then shuts down. It logs a
+// failure as JSON on logw before it returns it.
 func run(ctx context.Context, getenv func(string) string, logw io.Writer) error {
+	err := serve(ctx, getenv, logw)
+	if err != nil {
+		// A logger of its own, so a failure shows at any configured level, also when
+		// the configuration itself is bad.
+		slog.New(slog.NewJSONHandler(logw, nil)).Error("failed", "err", err)
+	}
+	return err
+}
+
+func serve(ctx context.Context, getenv func(string) string, logw io.Writer) error {
 	cfg, err := config.Load(getenv)
 	if err != nil {
 		return err
@@ -56,6 +70,7 @@ func run(ctx context.Context, getenv func(string) string, logw io.Writer) error 
 	srv := &http.Server{
 		Handler:           httpapi.NewHandler(pool),
 		ReadHeaderTimeout: 10 * time.Second,
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelError), // net/http's own errors, as JSON
 	}
 	serveErr := make(chan error, 1)
 	go func() {
@@ -79,7 +94,8 @@ func run(ctx context.Context, getenv func(string) string, logw io.Writer) error 
 		return <-serveErr
 	}
 
-	if err := migrate.Up(ctx, pool); err != nil {
+	version, err := migrate.Up(ctx, pool)
+	if err != nil {
 		if ctx.Err() == nil {
 			return errors.Join(err, stop())
 		}
@@ -90,6 +106,8 @@ func run(ctx context.Context, getenv func(string) string, logw io.Writer) error 
 		log.Info("stopped", "during", "start-up")
 		return nil
 	}
+
+	log.Info("migrated", "version", version)
 
 	select {
 	case err := <-serveErr:
