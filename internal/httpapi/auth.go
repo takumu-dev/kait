@@ -19,15 +19,20 @@ type tenantKey struct{}
 // key's tenant in the request's context.
 func authenticate(pool *pgxpool.Pool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// A missing or other kind of Authorization header fails as an unknown key.
-		key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		// The scheme name is case-insensitive (RFC 9110); any other scheme, or none,
+		// fails as an unknown key.
+		scheme, key, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+		if !strings.EqualFold(scheme, "Bearer") {
+			key = ""
+		}
 		tenant, err := tenancy.Authenticate(r.Context(), pool, key)
 		if errors.Is(err, tenancy.ErrUnknownKey) {
+			w.Header().Set("WWW-Authenticate", "Bearer")
 			writeProblem(w, http.StatusUnauthorized, "unauthorized", "send a valid API key as Authorization: Bearer <key>")
 			return
 		}
 		if err != nil {
-			writeProblem(w, http.StatusServiceUnavailable, "unavailable", "")
+			writeError(w, r, err)
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), tenantKey{}, tenant)))

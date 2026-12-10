@@ -8,6 +8,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"strings"
 
 	"uuid"
 
@@ -60,8 +61,13 @@ func Authenticate(ctx context.Context, pool *pgxpool.Pool, key string) (uuid.UUI
 	if len(key) != keyLen {
 		return uuid.Nil(), ErrUnknownKey
 	}
+	// Only the prefix goes to Postgres, so only its characters need checking here.
+	prefix := key[prefixOffset : prefixOffset+prefixLen]
+	if strings.Trim(prefix, keyAlphabet) != "" {
+		return uuid.Nil(), ErrUnknownKey
+	}
 	q := store.New(pool)
-	row, err := q.APIKeyByPrefix(ctx, key[prefixOffset:prefixOffset+prefixLen])
+	row, err := q.APIKeyByPrefix(ctx, prefix)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil(), ErrUnknownKey
 	}
