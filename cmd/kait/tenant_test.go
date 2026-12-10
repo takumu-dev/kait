@@ -38,9 +38,10 @@ func TestTenantCreatePrintsAKey(t *testing.T) {
 
 // api is a client for one running service, acting as one tenant.
 type api struct {
-	t    *testing.T
-	addr string
-	key  string
+	t     *testing.T
+	addr  string
+	key   string
+	dbURL string
 }
 
 // do sends a request with the tenant's key and returns the status and the decoded
@@ -92,7 +93,13 @@ func newTenant(t *testing.T) api {
 	key := createTenant(t, dbURL, "acme")
 	addr, stop, done := startWith(t, dbURL, io.Discard)
 	t.Cleanup(func() { stop(); <-done })
-	return api{t: t, addr: addr, key: key}
+	return api{t: t, addr: addr, key: key, dbURL: dbURL}
+}
+
+// otherTenant returns a client acting as a second tenant on a's service.
+func (a api) otherTenant() api {
+	a.t.Helper()
+	return api{t: a.t, addr: a.addr, key: createTenant(a.t, a.dbURL, "other"), dbURL: a.dbURL}
 }
 
 func TestTheKeyFromTenantCreateAuthenticates(t *testing.T) {

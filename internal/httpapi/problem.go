@@ -2,7 +2,10 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
+
+	"github.com/takumu-dev/kait/internal/endpoint"
 )
 
 // problem is an RFC 9457 problem details body. Type is a stable URN that clients
@@ -32,4 +35,29 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// maxBody is the largest request body Kait reads.
+const maxBody = 256 << 10
+
+// decode reads the JSON request body into v. On a bad body it answers with a
+// problem and returns false.
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		writeProblem(w, http.StatusBadRequest, "bad-request", "the body is not valid JSON for this request: "+err.Error())
+		return false
+	}
+	return true
+}
+
+// writeError answers with the problem that matches a domain error.
+func writeError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, endpoint.ErrNotFound):
+		writeProblem(w, http.StatusNotFound, "not-found", "")
+	default:
+		writeProblem(w, http.StatusServiceUnavailable, "unavailable", "")
+	}
 }

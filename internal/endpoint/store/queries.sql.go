@@ -12,6 +12,109 @@ import (
 	"uuid"
 )
 
+const consumerByExternalID = `-- name: ConsumerByExternalID :one
+SELECT id, external_id, name, created_at FROM consumers WHERE tenant_id = $1 AND external_id = $2
+`
+
+type ConsumerByExternalIDParams struct {
+	TenantID   uuid.UUID
+	ExternalID *string
+}
+
+type ConsumerByExternalIDRow struct {
+	ID         uuid.UUID
+	ExternalID *string
+	Name       string
+	CreatedAt  time.Time
+}
+
+func (q *Queries) ConsumerByExternalID(ctx context.Context, arg ConsumerByExternalIDParams) (ConsumerByExternalIDRow, error) {
+	row := q.db.QueryRow(ctx, consumerByExternalID, arg.TenantID, arg.ExternalID)
+	var i ConsumerByExternalIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.ExternalID,
+		&i.Name,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const consumerByID = `-- name: ConsumerByID :one
+SELECT id, external_id, name, created_at FROM consumers WHERE tenant_id = $1 AND id = $2
+`
+
+type ConsumerByIDParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+type ConsumerByIDRow struct {
+	ID         uuid.UUID
+	ExternalID *string
+	Name       string
+	CreatedAt  time.Time
+}
+
+func (q *Queries) ConsumerByID(ctx context.Context, arg ConsumerByIDParams) (ConsumerByIDRow, error) {
+	row := q.db.QueryRow(ctx, consumerByID, arg.TenantID, arg.ID)
+	var i ConsumerByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.ExternalID,
+		&i.Name,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const createConsumer = `-- name: CreateConsumer :one
+INSERT INTO consumers (tenant_id, external_id, name) VALUES ($1, $2, $3)
+RETURNING id, external_id, name, created_at
+`
+
+type CreateConsumerParams struct {
+	TenantID   uuid.UUID
+	ExternalID *string
+	Name       string
+}
+
+type CreateConsumerRow struct {
+	ID         uuid.UUID
+	ExternalID *string
+	Name       string
+	CreatedAt  time.Time
+}
+
+func (q *Queries) CreateConsumer(ctx context.Context, arg CreateConsumerParams) (CreateConsumerRow, error) {
+	row := q.db.QueryRow(ctx, createConsumer, arg.TenantID, arg.ExternalID, arg.Name)
+	var i CreateConsumerRow
+	err := row.Scan(
+		&i.ID,
+		&i.ExternalID,
+		&i.Name,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const deleteConsumer = `-- name: DeleteConsumer :execrows
+DELETE FROM consumers WHERE tenant_id = $1 AND id = $2
+`
+
+type DeleteConsumerParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) DeleteConsumer(ctx context.Context, arg DeleteConsumerParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteConsumer, arg.TenantID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const listConsumers = `-- name: ListConsumers :many
 SELECT id, external_id, name, created_at FROM consumers
 WHERE tenant_id = $1 AND ($2::uuid IS NULL OR id < $2)
@@ -55,4 +158,40 @@ func (q *Queries) ListConsumers(ctx context.Context, arg ListConsumersParams) ([
 		return nil, err
 	}
 	return items, nil
+}
+
+const updateConsumer = `-- name: UpdateConsumer :one
+UPDATE consumers SET external_id = $3, name = $4 WHERE tenant_id = $1 AND id = $2
+RETURNING id, external_id, name, created_at
+`
+
+type UpdateConsumerParams struct {
+	TenantID   uuid.UUID
+	ID         uuid.UUID
+	ExternalID *string
+	Name       string
+}
+
+type UpdateConsumerRow struct {
+	ID         uuid.UUID
+	ExternalID *string
+	Name       string
+	CreatedAt  time.Time
+}
+
+func (q *Queries) UpdateConsumer(ctx context.Context, arg UpdateConsumerParams) (UpdateConsumerRow, error) {
+	row := q.db.QueryRow(ctx, updateConsumer,
+		arg.TenantID,
+		arg.ID,
+		arg.ExternalID,
+		arg.Name,
+	)
+	var i UpdateConsumerRow
+	err := row.Scan(
+		&i.ID,
+		&i.ExternalID,
+		&i.Name,
+		&i.CreatedAt,
+	)
+	return i, err
 }
