@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -28,8 +29,28 @@ func main() {
 		<-ctx.Done()
 		stop() // restore the default handling, so a second signal ends the process at once
 	}()
-	if err := run(ctx, os.Getenv, os.Stderr); err != nil {
-		os.Exit(1) // run has logged the error
+	os.Exit(cli(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
+}
+
+const usage = `usage:
+  kait                          run the service (API and worker)
+  kait tenant create --name N   create a tenant and print its first API key
+`
+
+// cli runs the kait command with args (without the program name) and returns
+// the exit code.
+func cli(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
+	switch {
+	case len(args) == 0:
+		if err := run(ctx, getenv, stderr); err != nil {
+			return 1 // run has logged the error
+		}
+		return 0
+	case len(args) >= 2 && args[0] == "tenant" && args[1] == "create":
+		return tenantCreate(ctx, args[2:], getenv, stdout, stderr)
+	default:
+		_, _ = fmt.Fprint(stderr, usage)
+		return 2
 	}
 }
 
@@ -65,10 +86,12 @@ func serve(ctx context.Context, getenv func(string) string, logw io.Writer) erro
 		return fmt.Errorf("open database: %w", err)
 	}
 
+	var migrated atomic.Bool
+
 	// Serve while migrating: /healthz answers at once, and /readyz gives 503 until the
 	// migrations are done.
 	srv := &http.Server{
-		Handler:           httpapi.NewHandler(pool),
+		Handler:           httpapi.NewHandler(pool, migrated.Load, log),
 		ReadHeaderTimeout: 10 * time.Second,
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelError), // net/http's own errors, as JSON
 	}
@@ -107,6 +130,7 @@ func serve(ctx context.Context, getenv func(string) string, logw io.Writer) erro
 		return nil
 	}
 
+	migrated.Store(true)
 	log.Info("migrated", "version", version)
 
 	select {

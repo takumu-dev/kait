@@ -23,6 +23,24 @@ set -a; . ./.env; set +a
 example `postgres://kait:kait@127.0.0.1:5432/kait?sslmode=disable`. Write `@` in a password as
 `%40`.
 
+## Use the API
+
+Create a tenant. The command prints its first API key once:
+
+```sh
+./bin/kait tenant create --name acme
+```
+
+Then call the API with the key:
+
+```sh
+curl -H "Authorization: Bearer $KEY" -d '{"name": "Ann", "external_id": "cust-1"}' \
+  http://127.0.0.1:8080/v1/consumers
+curl -H "Authorization: Bearer $KEY" http://127.0.0.1:8080/v1/consumers/cust-1
+```
+
+`api/openapi.json` describes every route, body and error.
+
 ## Configuration
 
 | Variable | Default | Meaning |
