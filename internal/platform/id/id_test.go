@@ -27,12 +27,12 @@ func TestParseReadsTheUUIDBack(t *testing.T) {
 
 func TestParseRefusesWhatIsNotAnIDOfTheKind(t *testing.T) {
 	for _, s := range []string{
-		"ep_01je7jwyhvfh6rwqv0e619795n", // another kind
-		"con_81je7jwyhvfh6rwqv0e619795n", // more than 128 bits
-		"con_01je7jwyhvfh6rwqv0e61979un", // u is not in the alphabet
-		"con_01JE7JWYHVFH6RWQV0E619795N", // upper case
+		"ep_01je7jwyhvfh6rwqv0e619795n",   // another kind
+		"con_81je7jwyhvfh6rwqv0e619795n",  // more than 128 bits
+		"con_01je7jwyhvfh6rwqv0e61979un",  // u is not in the alphabet
+		"con_01JE7JWYHVFH6RWQV0E619795N",  // upper case
 		"con_01je7jwyhvfh6rwqv0e619795nn", // too long
-		"con_01je7jwyhvfh6rwqv0e619795", // too short
+		"con_01je7jwyhvfh6rwqv0e619795",   // too short
 	} {
 		if _, err := id.Parse(id.Consumer, s); err == nil {
 			t.Errorf("Parse(%q) error = nil, want an error", s)

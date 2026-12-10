@@ -34,5 +34,6 @@ func NewHandler(pool *pgxpool.Pool) http.Handler {
 		}
 		w.WriteHeader(http.StatusOK)
 	})
+	mux.Handle("GET /v1/consumers", authenticate(pool, listConsumers(pool)))
 	return mux
 }

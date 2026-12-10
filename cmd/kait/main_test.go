@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +22,7 @@ import (
 
 	"github.com/takumu-dev/kait/internal/platform/migrate"
 	"github.com/takumu-dev/kait/internal/platform/pgtest"
+	"github.com/takumu-dev/kait/migrations"
 )
 
 func TestMain(m *testing.M) { os.Exit(pgtest.Main(m)) }
@@ -211,7 +214,7 @@ func TestRunLogsStartAndStopAsJSON(t *testing.T) {
 		match func(logEntry) bool
 	}{
 		{"the address", func(e logEntry) bool { return e.Msg == "listening" && e.Addr == addr }},
-		{"the migrated schema version", func(e logEntry) bool { return e.Msg == "migrated" && e.Version == 1 }},
+		{"the migrated schema version", func(e logEntry) bool { return e.Msg == "migrated" && e.Version == newestMigration(t) }},
 		{"the stop", func(e logEntry) bool { return e.Msg == "stopped" }},
 	} {
 		if !hasLogLine(t, got, want.match) {
@@ -490,4 +493,23 @@ func TestRunStopsWithinTheTimeoutWhenPostgresHangsDuringStartUp(t *testing.T) {
 	if took := time.Since(start); took > 3*time.Second {
 		t.Fatalf("run() took %v to stop with a 1s shutdown timeout", took.Round(100*time.Millisecond))
 	}
+}
+
+// newestMigration returns the highest version among the embedded migration files,
+// read from their names (00002_create_x.sql is version 2).
+func newestMigration(t *testing.T) int64 {
+	t.Helper()
+	names, err := fs.Glob(migrations.FS, "*.sql")
+	if err != nil || len(names) == 0 {
+		t.Fatalf("list migrations: %v %v", names, err)
+	}
+	var newest int64
+	for _, n := range names {
+		v, err := strconv.ParseInt(n[:strings.IndexByte(n, '_')], 10, 64)
+		if err != nil {
+			t.Fatalf("migration %s: %v", n, err)
+		}
+		newest = max(newest, v)
+	}
+	return newest
 }
