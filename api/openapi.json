@@ -710,7 +710,8 @@
         "properties": {
           "url": {
             "type": "string",
-            "description": "An absolute http:// or https:// URL with a host."
+            "maxLength": 2048,
+            "description": "An absolute http:// or https:// URL with a host: at most 2048 characters of printable ASCII, no spaces or \"<>\\^`{|}, a port from 1 to 65535 when given. Write an international host in its xn-- form."
           },
           "description": {
             "type": "string",
@@ -722,7 +723,8 @@
               "$ref": "#/components/schemas/EventTypeName"
             }
           }
-        }
+        },
+        "description": "description and event_types may be left out, but not sent as null."
       },
       "EndpointPatch": {
         "type": "object",
@@ -730,7 +732,9 @@
         "description": "A field that is left out keeps its value; null is refused. The secret never changes.",
         "properties": {
           "url": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 2048,
+            "description": "An absolute http:// or https:// URL with a host: at most 2048 characters of printable ASCII, no spaces or \"<>\\^`{|}, a port from 1 to 65535 when given. Write an international host in its xn-- form."
           },
           "description": {
             "type": "string"
