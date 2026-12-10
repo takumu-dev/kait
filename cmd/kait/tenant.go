@@ -23,7 +23,7 @@ func tenantCreate(ctx context.Context, args []string, getenv func(string) string
 	fs.SetOutput(stderr)
 	name := fs.String("name", "", "the tenant's name (required)")
 	if err := fs.Parse(args); err != nil || *name == "" || fs.NArg() > 0 {
-		fmt.Fprint(stderr, usage)
+		_, _ = fmt.Fprint(stderr, usage)
 		return 2
 	}
 
@@ -47,6 +47,6 @@ func tenantCreate(ctx context.Context, args []string, getenv func(string) string
 		log.Error("failed", "err", err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "tenant: %s\nkey:    %s\n\nStore the key now. Kait does not show it again.\n", id.Format(id.Tenant, tenant), key)
+	_, _ = fmt.Fprintf(stdout, "tenant: %s\nkey:    %s\n\nStore the key now. Kait does not show it again.\n", id.Format(id.Tenant, tenant), key)
 	return 0
 }

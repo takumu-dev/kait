@@ -62,3 +62,14 @@ func TestReadyzFailsWhileMigrationsArePending(t *testing.T) {
 		t.Fatalf("GET /readyz = %d, want 503", code)
 	}
 }
+
+func TestReadyzWaitsForStartUpToFinish(t *testing.T) {
+	pool := pgtest.NewPool(t)
+	if _, err := migrate.Up(t.Context(), pool); err != nil {
+		t.Fatalf("Up() error = %v", err)
+	}
+	notYet := func() bool { return false }
+	if code := get(t, httpapi.NewHandler(pool, notYet), "/readyz"); code != http.StatusServiceUnavailable {
+		t.Fatalf("GET /readyz before start-up finishes = %d, want 503", code)
+	}
+}

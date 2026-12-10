@@ -188,12 +188,9 @@ func DeleteConsumer(ctx context.Context, db store.DBTX, tenant uuid.UUID, ref st
 	if err != nil {
 		return err
 	}
-	n, err := store.New(db).DeleteConsumer(ctx, store.DeleteConsumerParams{TenantID: tenant, ID: c.ID})
-	if err != nil {
+	// Two deletes at once both succeed; the second simply finds nothing to remove.
+	if err := store.New(db).DeleteConsumer(ctx, store.DeleteConsumerParams{TenantID: tenant, ID: c.ID}); err != nil {
 		return fmt.Errorf("delete consumer: %w", err)
-	}
-	if n == 0 {
-		return ErrNotFound
 	}
 	return nil
 }

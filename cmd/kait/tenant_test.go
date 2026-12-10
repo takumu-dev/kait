@@ -92,7 +92,12 @@ func newTenant(t *testing.T) api {
 	dbURL := pgtest.NewDatabaseURL(t)
 	key := createTenant(t, dbURL, "acme")
 	addr, stop, done := startWith(t, dbURL, io.Discard)
-	t.Cleanup(func() { stop(); <-done })
+	t.Cleanup(func() {
+		stop()
+		if err := <-done; err != nil {
+			t.Errorf("run() error = %v", err)
+		}
+	})
 	return api{t: t, addr: addr, key: key, dbURL: dbURL}
 }
 

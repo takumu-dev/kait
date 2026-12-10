@@ -8,6 +8,16 @@ Every notable change to Kait is written here. The format follows
 
 ### Added
 
+- `kait tenant create --name <name>`: creates a tenant and prints its first API key once. Kait
+  stores only the key's prefix and a SHA-256 hash.
+- API keys: every `/v1` request needs `Authorization: Bearer <key>`; a tenant only ever sees its
+  own data.
+- Consumers: create, list, read, update and delete under `/v1/consumers`. A path names a consumer
+  by its `con_` ID or by the tenant's own `external_id`.
+- Prefixed IDs (`con_…`, `ten_…`) in lowercase Crockford base32, sortable by creation time.
+- Errors as RFC 9457 problem details with stable `urn:kait:problem:<name>` types; lists with
+  `limit` and `after` paging; `/v1` answers 503 until start-up migrations finish.
+- `api/openapi.json`, an OpenAPI 3.1 description of the API.
 - `kait` binary that reads its configuration from `KAIT_*` environment variables, logs JSON to
   stderr, applies the embedded SQL migrations at start-up and serves HTTP until SIGTERM or SIGINT.
 - `GET /healthz` (the process runs) and `GET /readyz` (Postgres answers and no migration is

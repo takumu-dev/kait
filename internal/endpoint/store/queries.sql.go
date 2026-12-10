@@ -98,7 +98,7 @@ func (q *Queries) CreateConsumer(ctx context.Context, arg CreateConsumerParams) 
 	return i, err
 }
 
-const deleteConsumer = `-- name: DeleteConsumer :execrows
+const deleteConsumer = `-- name: DeleteConsumer :exec
 DELETE FROM consumers WHERE tenant_id = $1 AND id = $2
 `
 
@@ -107,12 +107,9 @@ type DeleteConsumerParams struct {
 	ID       uuid.UUID
 }
 
-func (q *Queries) DeleteConsumer(ctx context.Context, arg DeleteConsumerParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteConsumer, arg.TenantID, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) DeleteConsumer(ctx context.Context, arg DeleteConsumerParams) error {
+	_, err := q.db.Exec(ctx, deleteConsumer, arg.TenantID, arg.ID)
+	return err
 }
 
 const listConsumers = `-- name: ListConsumers :many

@@ -18,5 +18,5 @@ SELECT id, external_id, name, created_at FROM consumers WHERE tenant_id = $1 AND
 UPDATE consumers SET external_id = $3, name = $4 WHERE tenant_id = $1 AND id = $2
 RETURNING id, external_id, name, created_at;
 
--- name: DeleteConsumer :execrows
+-- name: DeleteConsumer :exec
 DELETE FROM consumers WHERE tenant_id = $1 AND id = $2;

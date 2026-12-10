@@ -23,6 +23,12 @@ func NewHandler(pool *pgxpool.Pool, started func() bool) http.Handler {
 		w.WriteHeader(http.StatusOK)
 	})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		// Ready means the API answers: the gate below opens a moment after the
+		// migrations commit.
+		if !started() {
+			http.Error(w, "migrations pending", http.StatusServiceUnavailable)
+			return
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), readyTimeout)
 		defer cancel()
 		pending, err := migrate.HasPending(ctx, pool)

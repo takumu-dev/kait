@@ -49,7 +49,7 @@ func cli(ctx context.Context, args []string, getenv func(string) string, stdout,
 	case len(args) >= 2 && args[0] == "tenant" && args[1] == "create":
 		return tenantCreate(ctx, args[2:], getenv, stdout, stderr)
 	default:
-		fmt.Fprint(stderr, usage)
+		_, _ = fmt.Fprint(stderr, usage)
 		return 2
 	}
 }
